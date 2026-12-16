@@ -1046,6 +1046,51 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(payload_sym["status"], "warning")
         self.assertFalse(payload_sym["checks"]["symlinks"]["supported"])
 
+    def test_link_mode_matches_only_windows_substitute_names(self):
+        drive = r"C:\Dev Work\DAW"
+        share = r"\\server\share\DAW"
+        for expected, actual, matches in (
+            (drive, drive, True),
+            (drive, r"\\?\C:\Dev Work\DAW", True),
+            (share, r"\\?\UNC\server\share\DAW", True),
+            (drive, r"\\?\D:\Dev Work\DAW", False),
+            (drive, r"\\?\C:\Dev Work\other\..\DAW", False),
+            (drive, r"\\.\C:\Dev Work\DAW", False),
+            (share, r"\\?\UNC\server\other\DAW", False),
+            (r"\\?\C:\Dev Work\DAW", r"\\?\UNC\?\C:\Dev Work\DAW", False),
+            (r"relative\DAW", r"\\?\relative\DAW", False),
+        ):
+            with self.subTest(expected=expected, actual=actual):
+                with mock.patch.object(installer.os, "name", "nt"):
+                    windows = installer._link_target_matches(actual, expected)
+                self.assertEqual(windows, matches)
+                with mock.patch.object(installer.os, "name", "posix"):
+                    posix = installer._link_target_matches(actual, expected)
+                self.assertEqual(posix, actual == expected)
+
+    def test_link_mode_rejects_retarget_through_another_link_to_same_checkout(self):
+        if not self.symlinks:
+            self.skipTest("Directory symlinks unavailable")
+        source = self.source_copy()
+        result = self.cli("install", "--link", "--no-aliases", source=source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        indirect = self.base.resolve() / "other-link"
+        indirect.symlink_to(source.resolve(), target_is_directory=True)
+        bundle = self.skills / SUITE
+        bundle.unlink()
+        bundle.symlink_to(indirect, target_is_directory=True)
+        self.assertEqual(bundle.resolve(), source.resolve())
+        changed = os.readlink(bundle)
+        receipt = self.skills / installer.LINK_RECEIPT
+        before = receipt.read_bytes()
+        for args in (("status",), ("install", "--update"), ("uninstall",)):
+            with self.subTest(args=args):
+                result = self.cli(*args, source=source)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("symlink target was changed", json.loads(result.stdout)["error"])
+                self.assertEqual(os.readlink(bundle), changed)
+                self.assertEqual(receipt.read_bytes(), before)
+
     def test_link_mode_install_status_live_edits_and_uninstall(self):
         if not self.symlinks:
             self.skipTest("Directory symlinks unavailable")

@@ -16,6 +16,7 @@ Convention: every entry with breaking or newly-enforced rules MUST include a `##
 
 - Preserve integration locks held by live processes when start times are unavailable on macOS or Windows. Windows checks process liveness without signaling the lock holder.
 - After staging, recognize worktrees with only normalized line endings as unchanged. Real edits still require a successful commit and verification.
+- On Windows, recognize the extended path prefix on a managed `--link` installation. A changed link target or a different resolved directory still blocks updates and removal.
 - The router loads role details on demand. Interviews prefer one decision and allow up to three independent questions per round. “Ikuti rekomendasi” adopts the presented defaults for that decision.
 - Unreadable manifests yield diagnostics. Task IDs must be safe single components. Source directories and individual task files are checked before reading.
 
