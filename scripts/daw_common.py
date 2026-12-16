@@ -484,6 +484,14 @@ def output_result(result: dict[str, Any], fmt: str) -> None:
             print(f"Transition: {result['transition']} (eligible: {result.get('eligible', result['valid'])})")
         if "summary" in result:
             print(f"Summary: {json.dumps(result['summary'], sort_keys=False)}")
+        if "progress" in result:
+            progress = result["progress"]
+            print("Tracked project:", json.dumps(progress["project"]))
+            for feature in progress["features"]:
+                print(f"  {feature['workflow_id']} [{feature['state']}] {feature['accepted']}/{feature['total']}")
+                for task in feature["tasks"]:
+                    print(f"    {task['task_id']}: {task['state']}")
+            print("Completion:", json.dumps(result["completion"]))
         if "recommended_route" in result:
             print(f"Recommended route: {result['recommended_route']}")
         if "next_actions" in result:

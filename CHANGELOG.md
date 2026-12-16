@@ -2,6 +2,32 @@
 
 Convention: every entry with breaking or newly-enforced rules MUST include a `### Project migration` subsection (artifact, finding code or `manual`, fix route).
 
+## 0.7.0 (2026-12-16) — Progress, adaptive decisions and product profiles
+
+### Added
+
+- `daw validate status` joins active plan manifests, reviewed progress and evidence. Report accepted tasks, remaining work, human decisions, missing coverage and the next action at task, feature and project scope. Use `--workflow ID` and `--require-complete` for explicit checks.
+- `daw run next --resume` restores a reviewed workflow. Parent acceptance keys bind plan and task sources, prerequisite acceptances, validated contract and matching attempt. A changed artifact requires renewed review.
+- Local decision rules rank eligible work and learn when to diagnose earlier from recent verification outcomes. Recommendations include their reason, observation count and recovery estimate. Existing approval and review boundaries remain in force.
+- `daw profile` selects proportional coverage with conditional SEO, analytics, copywriting and integration sections. The canonical 14 document kinds are unchanged.
+- The evaluation runner includes a fresh-session recovery case. Wizard benchmarks report observed token usage, missing coverage, clarification rounds and question budget overruns.
+
+### Changed
+
+- The router loads role details on demand. Interviews prefer one decision and allow up to three independent questions per round. “Ikuti rekomendasi” adopts the presented defaults for that decision.
+- Unreadable manifests yield diagnostics. Task IDs must be safe single components. Source directories and individual task files are checked before reading.
+
+### Project migration
+
+| Artifact or finding | Action |
+| --- | --- |
+| `config_daw_version_stale` | Review these changes and update the existing configuration block to `daw_version: 0.7.0` after upgrading the complete bundle. |
+| `plan_untracked`, `workflow_untracked`, `unmapped_contract` | Reconcile active scope with the saved manifest and parent progress. Archive historical files outside active globs. Retain evidence referenced by current contracts. |
+| `progress_stale`, `acceptance_stale`, `contract_scope_mismatch` | Follow [session recovery](references/progress.md). Resolve drift, verify the changed output and record reviewed acceptance. Never infer acceptance from prior chat. |
+| `task_id_unsafe`, `task_ambiguous`, `contract_ambiguous` | Use unique IDs and a single evidence location per task. Update affected references and verify again. |
+| Status consumers (manual) | Support [additional advisory actions](references/validation.md#10-status-aggregate-preflight-scriptsvalidatepy-status). Use `completion.eligible` for tracked scope. A valid preflight can contain unfinished work. |
+| Older verification logs (manual) | Keep historical logs. The adaptive policy uses only new headers matching the current task. |
+
 ## 0.6.0 (2026-11-15) — Enterprise Router, Native Clarification, Component Source & Usage Feedback
 
 ### Added

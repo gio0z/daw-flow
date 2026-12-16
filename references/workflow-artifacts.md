@@ -83,6 +83,8 @@ Ownership:
 
 ## 3. Required Progress Record
 
+For a saved task manifest include the [machine-readable progress block](progress.md) inside the parent record. Apply it on intake after planning, acceptance, block, resume and final verification. Keep the rationale and revision evidence in the same record.
+
 ### Contents
 
 A fresh agent reading only the saved progress record must be able to determine the active phase and next action. The record names:
@@ -175,7 +177,7 @@ Record `N/A` with scoped rationale when there is no UI, or when small nonvisual 
 
 ### Canonical kinds
 
-Preserve the default six baseline docs (blueprint, prd, frd, techstack, security, roadmap) within the 14-kind catalog in [document-quality](document-quality.md#13-scope--proportionality), plus conditional ERD (§1A) when applicable. Add UI sections where needed; do not change the outer handoff schema. The mockup remains a non-kind artifact — a section/reference inside an existing kind or the plan's design artifact — never a canonical kind. The conditional ERD is the 14th kind, not the mockup.
+For [application profiles](product-profiles.md), start with the default six baseline docs (blueprint, prd, frd, techstack, security, roadmap) within the 14-kind catalog in [document-quality](document-quality.md#13-scope--proportionality), plus conditional ERD (§1A) when applicable. Add UI sections where needed; do not change the outer handoff schema. The mockup remains a non-kind artifact — a section/reference inside an existing kind or the plan's design artifact — never a canonical kind. The conditional ERD is the 14th kind, not the mockup.
 
 ---
 

@@ -140,7 +140,7 @@ def select_batch_members(
 ) -> tuple[list[list[str]], list[dict[str, str]]]:
     """Group the ready tasks into batches that may run together.
 
-    ``ready`` supplies the deterministic order (dependency depth, then task id);
+    ``ready`` supplies the deterministic order (depth, descending recent failure streak, task ID);
     the manifest supplies each task's declared write set. ``pinned`` restricts
     the selection to the given task ids without changing the ready order.
     ``max_concurrency`` caps the size of a single group; ``max_tasks`` caps the

@@ -16,6 +16,8 @@ OPERATIONAL_SCRIPTS = (
     "scripts/check_ledger.py",
     "scripts/check_config.py",
     "scripts/check_status.py",
+    "scripts/check_progress.py",
+    "scripts/check_decision.py",
     "scripts/check_flow.py",
     "scripts/check_surface.py",
     "scripts/check_tasks.py",
@@ -25,6 +27,7 @@ OPERATIONAL_SCRIPTS = (
     "scripts/derive_tasks.py",
     "scripts/feedback.py",
     "scripts/package_layout.py",
+    "scripts/product_profile.py",
     "scripts/run.py",
     "scripts/worktree.py",
 )

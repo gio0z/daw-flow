@@ -24,7 +24,7 @@ The advisor serves as a conversational front door and Socratic sounding board fo
 - **No Untrusted Execution:** Reads recorded evidence (specs, source files, static configs, past logs); does not run untrusted workspace scripts, test suites, or benchmarks in read-only advisory mode.
 - **External Network Policy:** External network lookups occur only when explicitly requested by the user and within authorized boundaries.
 - **No Direct Execution:** Never transitions into mutating code within ask mode; returns stage handoffs for the orchestrator to route.
-- **Material Clarification:** Discover facts automatically; ask only unresolved material decisions on the active frontier, at most 5 per round. Use the [canonical native clarification transport](../../references/grilling.md#native-interactive-clarification-transport-canonical-rule): real exposed tools only, cancellation remains unresolved, and clarification never grants execution or point-of-risk approval.
+- **Material Clarification:** Discover facts automatically; ask only unresolved material decisions on the active frontier, at most 3 per round. Use the [canonical native clarification transport](../../references/grilling.md#native-interactive-clarification-transport-canonical-rule): real exposed tools only, cancellation remains unresolved, and clarification never grants execution or point-of-risk approval.
 
 ---
 
@@ -68,7 +68,7 @@ Apply this step when material user decisions remain; load the shared grilling pr
 
 1. **Settled Questions:** Answer from evidence without forcing a clarification round.
 2. **Architectural / Strategic Decisions:** Provide a clear recommendation first, backed by recorded evidence (`../../references/grilling.md` §1). Present genuine alternatives only when meaningful divergence exists; do not manufacture strawmen, fabricate agreement, or claim technical guarantees from product labels. Distinguish desired behavior from implementation proof.
-3. Low-risk, reversible defaults may be agent choices labeled as such, avoiding unnecessary confirmation rounds for trivial details. Cap interactive questions at 5 per round and wait between rounds.
+3. Low-risk, reversible defaults may be agent choices labeled as such, avoiding unnecessary confirmation rounds for trivial details. Cap interactive questions at 3 per round and wait between rounds.
 4. **Pre-Send Response Check:** For decision framing, apply `../../references/grilling.md` §2 Step 3: facts were looked up; questions target frontier material trade-offs, not internal naming; downstream parameters/timeouts are not premature; product labels are not technical proof; user requirements remain intact. Correct violations before output. A direct factual answer still requires factual grounding, qualified assumptions, and preservation of the user's requirements, without loading the full protocol.
 5. Note confidence level and uninspected assumptions.
 

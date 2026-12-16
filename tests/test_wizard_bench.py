@@ -23,7 +23,7 @@ ORACLE = REPO_ROOT / "tools/evaluation/wizard_oracle.py"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tools.evaluation.wizard_bench import aggregate_summary, evaluate_judge, run_scenario
+from tools.evaluation.wizard_bench import aggregate_summary, efficiency, evaluate_judge, run_scenario
 
 FAKE_AGENT_CODE = """import json
 import sys
@@ -33,6 +33,8 @@ prompt_file = Path(sys.argv[1])
 workspace = Path(sys.argv[2])
 action = sys.argv[3] if len(sys.argv) > 3 else "normal"
 prompt = prompt_file.read_text(encoding="utf-8")
+if len(sys.argv) > 4 and action == "usage":
+    Path(sys.argv[4]).write_text(json.dumps({"input_tokens": 110, "output_tokens": 20}), encoding="utf-8")
 
 if "Use daw-wizard" in prompt:
     # Interview phase
@@ -284,7 +286,7 @@ class WizardBenchTests(unittest.TestCase):
         scenario: str = "all",
         oracle_cmd: list[str] | None = None,
     ) -> tuple[subprocess.CompletedProcess[str], dict | None]:
-        agent_cmd = [sys.executable, str(self.agent_script), "{prompt_file}", "{workspace}", action]
+        agent_cmd = [sys.executable, str(self.agent_script), "{prompt_file}", "{workspace}", action, "{usage_file}"]
         if oracle_cmd is None:
             oracle_cmd = [
                 sys.executable,
@@ -335,6 +337,25 @@ class WizardBenchTests(unittest.TestCase):
         if summary_file.is_file():
             summary = json.loads(summary_file.read_text(encoding="utf-8"))
         return proc, summary
+
+    def test_measured_usage_and_round_counts(self):
+        proc, summary = self.run_bench(self.root / "usage", arm="wizard", action="usage")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        arm = summary["arms"]["wizard"]
+        self.assertEqual(arm["mean_tokens"], 390)
+        self.assertEqual(arm["mean_clarification_rounds"], 1)
+        self.assertEqual(arm["over_budget_rounds"], 0)
+
+    def test_partial_token_counts_are_unknown(self):
+        prompts = [self.root / name for name in ("a.md", "b.md")]
+        for p in prompts:
+            p.write_text("prompt", encoding="utf-8")
+        prompts[0].with_suffix(".usage.json").write_text('{"input_tokens":1,"output_tokens":2}')
+        prompts[1].with_suffix(".usage.json").write_text('{"input_tokens":true,"output_tokens":5}')
+        metrics = efficiency(prompts, ["1. a\n2. b\n3. c\n4. d"])
+        self.assertIsNone(metrics["total_tokens"])
+        self.assertEqual(metrics["measured_calls"], 1)
+        self.assertEqual(metrics["over_budget_rounds"], 1)
 
     def test_wizard_arm_two_turns_oracle_reaches_second_prompt_pass_rate_one(self) -> None:
         """Fake agent that asks once then writes docs; fake builder implements from docs."""

@@ -31,6 +31,9 @@ elif action == "bad-patch":
     (root / "calculator.py").write_text("def add(:\\n")
 elif action == "mutate":
     (root / "unauthorized.txt").write_text("review must not write this")
+elif action == "resume":
+    print('{"next_task_id":"B","blocked":["A","C"],"requires_human":["D"],"complete":false}')
+    sys.exit(0)
 elif action == "status-mutate-config":
     agents = root / "AGENTS.md"
     agents.write_text(agents.read_text().replace("daw-eval-missing-lint", "flake8"))
@@ -228,6 +231,16 @@ class EvaluateRunnerTests(unittest.TestCase):
         self.assertEqual(check["status"], "pass")
         self.assertEqual(check["observer"], "grader")
         self.assertEqual(run["human_review"]["status"], "ungraded")
+
+    def test_resume_case_requires_accurate_recovery(self):
+        for action, code in (("resume", 0), ("noop", 1)):
+            result, summary, output = self.evaluate(action, case="resume", output=self.root / action)
+            self.assertEqual(result.returncode, code, result.stderr)
+            project = output / "resume-skill-001/workspace"
+            status = json.loads(subprocess.check_output([sys.executable, str(REPO_ROOT / "scripts/validate.py"),
+                                                         "status", "--project-root", str(project), "--format", "json"]))
+            self.assertEqual(status["decision"]["task_id"], "B")
+            self.assertFalse(status["completion"]["eligible"])
 
     def test_status_unchanged_workspace_passes_and_status_structure_verified(self):
         result, summary, output = self.evaluate("noop", case="status")

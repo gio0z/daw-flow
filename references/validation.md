@@ -165,7 +165,7 @@ When `--format json` is specified, stdout contains a single JSON object adhering
 - `transition` (_string, docs check only_): The requested transition string (e.g., `"review-ready"`).
 - `eligible` (_boolean, docs check only_): Identical to `valid`, explicitly naming transition eligibility.
 - `summary` (_object, status check only_): `{ "config", "ledger", "plans", "tasks": { "complete_valid", "complete_invalid", "in_progress" } }` (see §10).
-- `recommended_route` ( _string_, status check only): One of `"setup"`, `"upgrade-recheck"`, `"design-rework"`, `"plan"`, `"verify"`, `"none"` (see §10).
+- `recommended_route` ( _string_, status check only): Preflight or advisory decision from §10.
 - `next_actions` (_array of objects, status check only_): Always-present, non-empty array of advisory next steps (see §10). Each entry is `{action, kind, command, why, blocking}` with `kind` one of `"author"`, `"run"`, or `"decide"` and `command` a literal shell string or `null`; index `0` is the primary next action. Commands carry the literal placeholders `$SKILL_DIR` (suite root) and `$PROJECT_DIR` (project root). The array is advisory only and never authorizes execution or grants mutation rights.
 - `steps` (_integer, flow check only_): Number of adopted flow steps found in the machine mapping; `8` when the document is intact (see §11).
 - `findings` (_array of objects_): List of diagnostic findings.
@@ -611,16 +611,14 @@ Same envelope shape with `"check": "config"`. `valid: true` certifies structural
 
 ## 10. Status Aggregate Preflight (`scripts/validate.py status`)
 
-The read-only aggregate preflight composes the existing checks (`config`, `ledger`, `contract`) for one project root and answers a single routing question: what should happen before spec-dependent work? It is implemented in `scripts/check_status.py` and composes the other `check_*` modules; it owns no validation rules of its own.
-
-### CLI Invocation
+Status joins configuration, ledger, plan manifests, parent records and contracts under the [progress and decision contract](progress.md). All reads are local. The legacy summary counts contracts only. Use `progress` for the complete tracked task inventory.
 
 ```bash
 python3 "$SKILL_DIR/scripts/validate.py" status --project-root "$PROJECT_DIR" --format json
-python3 "$SKILL_DIR/scripts/validate.py" status --project-root "$PROJECT_DIR" --agent-file AGENTS.md --format text
+python3 "$SKILL_DIR/scripts/validate.py" status --project-root "$PROJECT_DIR" --workflow orders --require-complete
 ```
 
-Arguments: `--project-root ROOT` (required, must be a directory, else exit `2`), optional `--agent-file PATH`, `--format text|json` (default `text`). Exit codes match §1 (`0` no error findings, `1` error findings, `2` usage/IO error).
+Supply a directory with `--project-root`. Optional arguments are `--agent-file PATH`, `--format text|json`, `--workflow ID` and `--require-complete`. Exit 0 means structurally valid. Exit 1 covers errors and unsatisfied explicit completion checks. Exit 2 indicates a usage error.
 
 ### Agent-file & Config Discovery
 
@@ -645,7 +643,7 @@ Sub-findings propagate with the owning check prefixed to `path`: `config:`, `led
 
 ### Summary & recommended_route Precedence
 
-`summary.tasks` counts are `{ "complete_valid", "complete_invalid", "in_progress" }`. `summary.plans` is `ok` when a regular `docs/daw/plans/*.md` file contains the literal token `expected` for a project whose `spec_dir` already holds specification Markdown, `missing` when specifications exist without such a plan, and `not_applicable` when no specifications exist yet. It exists because the route flow gate blocks `feature`/`bugfix`/`refactor`/`maintain` without a saved plan; a status that answered `none` there would contradict the gate.
+`summary.tasks` counts are `{ "complete_valid", "complete_invalid", "in_progress" }`. `summary.plans` is `ok` when a regular `docs/daw/plans/*.md` file contains both `expected` and the `<!-- daw-task-manifest -->` marker for a project whose `spec_dir` already holds specification Markdown, `missing` when specifications exist without such a plan, and `not_applicable` when no specifications exist yet. It exists because the route flow gate blocks `feature`/`bugfix`/`refactor`/`maintain` without a saved plan; a status that answered `none` there would contradict the gate.
 
 `recommended_route` resolves in this precedence order:
 
@@ -654,75 +652,14 @@ Sub-findings propagate with the owning check prefixed to `path`: `config:`, `led
 3. `ledger` is `invalid` or `missing` => `design-rework`.
 4. `plans` is `missing` => `plan`.
 5. Any `complete_invalid` task => `verify`.
-6. Otherwise => `none`.
+6. Reconcile invalid inputs, then follow the [ordered decision rules](progress.md#decision-order-and-adaptation). Additional actions include `reconcile`, `review`, `resume`, `debug`, `decide` and `blocked`. The fallback `none` carries no permission or completion claim.
 
-`recommended_route` is advisory only: it never authorizes dispatch, enlarges user scope, or grants mutation authority. An explicit status-only request reports this envelope and stops; an ordinary task request continues on its own authorized route, with error findings blocking only the spec-dependent mutating routes named in root §2.
+### Output envelope
 
-### Next Actions
-
-`next_actions` is always present and non-empty; index `0` is the primary next action. `command` strings use the literal shell placeholders `$SKILL_DIR` (suite root) and `$PROJECT_DIR` (project root). `blocking` for the primary entry is `true` iff an error-severity finding exists for that area (`config:` prefix for setup, `ledger:` for design-rework, `contract[` for verify); follow-up entries inherit it. Each route yields exactly 2 entries, except `none` which yields 1:
-
-1. config `missing` or `invalid` -> `setup`
-   - `{"action":"setup","kind":"author","command":null,"why":"No usable <!-- daw-config:start --> block in the agent file; run the setup route to discover commands and author it.","blocking":true}`
-   - `{"action":"setup-verify","kind":"run","command":"python3 \"$SKILL_DIR/scripts/validate.py\" config \"AGENTS.md\" --project-root \"$PROJECT_DIR\"","why":"Confirm the authored config block parses and its commands resolve.","blocking":true}`
-2. config `stale` -> `upgrade-recheck`
-   - `{"action":"upgrade-recheck","kind":"author","command":null,"why":"The config block's daw_version is older than the installed VERSION; review CHANGELOG.md and update daw_version.","blocking":false}`
-   - `{"action":"upgrade-recheck-verify","kind":"run","command":"python3 \"$SKILL_DIR/scripts/validate.py\" status --project-root \"$PROJECT_DIR\"","why":"Re-run status; the config is current when summary.config is ok.","blocking":false}`
-3. ledger `missing` or `invalid` -> `design-rework`
-   - `{"action":"design-rework","kind":"author","command":null,"why":"<specific: spec dir has documents but no ledger.json / ledger.json does not validate>; re-enter the document workflow (review-rework -> rework-review -> review-ready) and persist state in <spec_dir>/ledger.json.","blocking":true iff ledger area has an error-severity finding}`
-   - `{"action":"design-rework-verify","kind":"run","command":"python3 \"$SKILL_DIR/scripts/validate.py\" ledger \"<spec_dir>/ledger.json\" --project-root \"$PROJECT_DIR\"","why":"After the ledger is written, run this to confirm it validates; before it exists the command exits 2.","blocking":same as above}`
-     (`<spec_dir>` is substituted with the parsed `spec_dir`; if `spec_dir` is unknown, fall back to `docs/specs`.)
-4. any `complete_invalid` task -> `verify`
-   - `{"action":"verify","kind":"author","command":null,"why":"<n> completed task contract(s) fail complete-stage validation; re-verify each against the current revision before claiming completion.","blocking":true}`
-   - `{"action":"verify-run","kind":"run","command":"python3 \"$SKILL_DIR/scripts/validate.py\" contract \"<first failing contract relpath>\" --stage complete --project-root \"$PROJECT_DIR\"","why":"After the fix, run this to reproduce or clear the failing contract validation.","blocking":true}`
-     (first failing contract in sorted glob order, including contracts that are malformed JSON.)
-5. `plans` is `missing` -> `plan`
-   - `{"action":"plan","kind":"author","command":null,"why":"Specifications exist but no saved plan does; the route flow gate blocks feature/bugfix/refactor/maintain until a plan with per-step expected results is saved under docs/daw/plans/.","blocking":true}`
-   - `{"action":"plan-verify","kind":"run","command":"python3 \"$SKILL_DIR/scripts/validate.py\" status --project-root \"$PROJECT_DIR\"","why":"Re-run status; summary.plans becomes `ok` once the plan is saved.","blocking":true}`
-6. otherwise (`none`)
-   - `{"action":"none","kind":"decide","command":null,"why":"No preflight blocker detected; continue the authorized route (or dispatch the classified route) and keep the plan/progress record current.","blocking":false}`
-
-### Output Envelope
-
-```json
-{
-  "valid": true,
-  "check": "status",
-  "schema_version": 1,
-  "summary": {
-    "config": "ok",
-    "ledger": "ok",
-    "plans": "ok",
-    "tasks": { "complete_valid": 1, "complete_invalid": 0, "in_progress": 1 }
-  },
-  "recommended_route": "none",
-  "next_actions": [
-    {
-      "action": "none",
-      "kind": "decide",
-      "command": null,
-      "why": "No preflight blocker detected; continue the authorized route (or dispatch the classified route) and keep the plan/progress record current.",
-      "blocking": false
-    }
-  ],
-  "findings": [],
-  "limitations": [
-    "Read-only aggregate: never runs tests, evidence commands, or builds, and never writes files.",
-    "Task discovery is limited to the project's evidence directory (<task-id>/contract.json); contracts stored elsewhere are not checked.",
-    "Inherits every composed check's limitations (config, ledger, docs, contract); semantic truth of evidence is never evaluated.",
-    "next_actions are advisory suggestions carrying $SKILL_DIR/$PROJECT_DIR placeholders; they never authorize execution or grant mutation rights."
-  ]
-}
-```
-
-`valid` is `true` iff there are zero error-severity findings. Text output prints the summary, `recommended_route`, and a `Next actions:` block in addition to findings.
-
-### Limitations
-
-- Read-only; does not run tests or evidence commands (command resolvability only, per §9).
-- Task discovery is limited to the project's evidence directory — `docs/daw/evidence/<task-id>/contract.json` by default, or the legacy `docs/evidence/<task-id>/contract.json` for a project that keeps evidence there — globbed one level; contracts stored elsewhere are not seen.
-- Inherits each composed check's limitations (§2, §8–§9).
-- next_actions are advisory suggestions carrying $SKILL_DIR/$PROJECT_DIR placeholders; they never authorize execution or grant mutation rights.
+- `summary` retains the compatibility counts. `progress.features[]` reports each workflow, plan path, digest, counts and per-task state. `progress.project` aggregates tracked scope. Unmapped contracts and untracked plans keep project coverage unknown.
+- `decision` identifies the action, reason, workflow, task and failure streak. Its `authorization_granted` is always false. The first `next_actions` entry matches the recommendation. Command suggestions contain literal `$SKILL_DIR` and `$PROJECT_DIR` placeholders. Check scope and arguments before running any command.
+- `completion` includes scope, workflow ID and eligibility. For `--require-complete`, ineligible scope adds the `completion_incomplete` error. An unknown workflow is always an error. Accepted tasks need current contracts plus matching parent decisions. Check actual criteria and untracked work separately.
+- Status-only requests stop after reporting. For authorized execution, advisory recommendations cannot enlarge scope. Resolve errors before dependent mutation. The validator never runs evidence commands or edits plans.
 
 ## 11. Best Practice Flow Check (`scripts/validate.py flow`)
 

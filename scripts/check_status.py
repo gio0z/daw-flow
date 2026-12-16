@@ -6,6 +6,7 @@ with a recommended next route. Owns no validation rules of its own.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 from typing import Any
@@ -15,7 +16,6 @@ try:
         SCHEMA_VERSION,
         DuplicateKeyError,
         artifact_dir,
-        artifact_dirs,
         has_errors,
         make_error,
         make_warning,
@@ -27,7 +27,6 @@ except ImportError:
         SCHEMA_VERSION,
         DuplicateKeyError,
         artifact_dir,
-        artifact_dirs,
         has_errors,
         make_error,
         make_warning,
@@ -36,11 +35,13 @@ except ImportError:
     )
 
 try:
+    from scripts.check_progress import decide, discover, reconcile
     from scripts.check_config import parse_config_block, validate_config_text
     from scripts.check_contract import validate_contract
     from scripts.check_ledger import validate_ledger
     from scripts.check_tasks import MANIFEST_MARKER as TASK_MANIFEST_MARKER
 except ImportError:
+    from check_progress import decide, discover, reconcile
     from check_config import parse_config_block, validate_config_text  # type: ignore[import-not-found]
     from check_contract import validate_contract  # type: ignore[import-not-found]
     from check_ledger import validate_ledger  # type: ignore[import-not-found]
@@ -48,7 +49,8 @@ except ImportError:
 
 STATUS_LIMITATIONS = [
     "Read-only aggregate: never runs tests, evidence commands, or builds, and never writes files.",
-    "Task discovery is limited to the project's evidence directory (<task-id>/contract.json); contracts stored elsewhere are not checked.",
+    "Coverage is limited to discovered plans, progress records and contracts in supported directories. Compare with the full user request.",
+    "Preflight success, an empty queue and valid contracts alone never establish completion or grant authority.",
     "summary.plans is satisfied only by a plan carrying both the BPF-4 `expected` token and the BPF-9 task-manifest marker, matching the route flow gate.",
     "Inherits every composed check's limitations (config, ledger, docs, contract); semantic truth of evidence is never evaluated.",
     "next_actions are advisory suggestions carrying $SKILL_DIR/$PROJECT_DIR placeholders; they never authorize execution or grant mutation rights.",
@@ -142,33 +144,31 @@ def _status_plans(root: pathlib.Path, spec_dir: str | None) -> str:
         return "not_applicable"
     if not any(spec_path.glob("*.md")):
         return "not_applicable"
-    for plan_dir in artifact_dirs(root, "plans"):
-        if not plan_dir.is_dir():
+    for matched, _ in discover(root, "plans", "*.md", []):
+        try:
+            text = matched.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
             continue
-        for matched in sorted(plan_dir.glob("*.md")):
-            if not matched.is_file():
-                continue
-            try:
-                text = matched.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            if "expected" in text and TASK_MANIFEST_MARKER in text:
-                return "ok"
+        if "expected" in text and TASK_MANIFEST_MARKER in text:
+            return "ok"
     return "missing"
 
 
-def _status_tasks(root: pathlib.Path, findings: list[dict[str, str]]) -> tuple[dict[str, int], str | None]:
+def _status_tasks(root: pathlib.Path, findings: list[dict[str, str]]):
     counts = {"complete_valid": 0, "complete_invalid": 0, "in_progress": 0}
     first_failing: str | None = None
-    contract_paths: list[pathlib.Path] = []
-    for evidence_dir in artifact_dirs(root, "evidence"):
-        if evidence_dir.is_dir():
-            contract_paths.extend(evidence_dir.glob("*/contract.json"))
-    for contract_path in sorted(contract_paths):
-        rel = contract_path.relative_to(root).as_posix()
+    contracts = {}
+    for contract_path, rel in discover(root, "evidence", "*/contract.json", findings):
+        tid = contract_path.parent.name
+        if tid in contracts:
+            findings.append(make_error("contract_ambiguous", rel, "Duplicate contract for this task."))
+            contracts[tid] = {"state": "complete_invalid"}
+            continue
+        contracts[tid] = {"state": "complete_invalid"}
         prefix = f"contract[{rel}]:"
         try:
-            data = parse_strict_json(contract_path.read_text(encoding="utf-8"))
+            raw = contract_path.read_bytes()
+            data = parse_strict_json(raw.decode())
         except (OSError, UnicodeDecodeError, *_JSON_PARSE_ERRORS):
             counts["complete_invalid"] += 1
             if first_failing is None:
@@ -177,6 +177,7 @@ def _status_tasks(root: pathlib.Path, findings: list[dict[str, str]]) -> tuple[d
             continue
         if not isinstance(data, dict) or "result" not in data:
             counts["in_progress"] += 1
+            contracts[tid] = {"state": "in_progress"}
             findings.append(
                 make_warning("status_task_in_progress", rel, "Task contract has no result snapshot; it is not claimed complete.")
             )
@@ -189,7 +190,8 @@ def _status_tasks(root: pathlib.Path, findings: list[dict[str, str]]) -> tuple[d
                 first_failing = rel
         else:
             counts["complete_valid"] += 1
-    return counts, first_failing
+            contracts[tid] = dict(state="complete_valid", data=data, sha256=hashlib.sha256(raw).hexdigest())
+    return counts, first_failing, contracts
 
 
 def _recommended_route(config: str, ledger: str, plans: str, tasks: dict[str, int]) -> str:
@@ -393,21 +395,43 @@ def _next_actions(
     ]
 
 
-def validate_status(project_root: pathlib.Path, agent_file: str | None = None) -> dict[str, Any]:
+def validate_status(project_root: pathlib.Path, agent_file: str | None = None,
+                    workflow: str | None = None, require_complete: bool = False) -> dict[str, Any]:
     root = pathlib.Path(project_root).resolve()
     findings: list[dict[str, str]] = []
     config, spec_dir = _status_config(root, agent_file, findings)
     ledger = _status_ledger(root, spec_dir, findings)
     plans = _status_plans(root, spec_dir)
-    tasks, first_failing = _status_tasks(root, findings)
-    route = _recommended_route(config, ledger, plans, tasks)
+    tasks, first_failing, contracts = _status_tasks(root, findings)
+    preflight = _recommended_route(config, ledger, plans, tasks)
+    progress = reconcile(root, contracts, findings)
+    scope = progress["project"]
+    if workflow is not None:
+        scope = next((f for f in progress["features"] if f["workflow_id"] == workflow), {})
+        if not scope:
+            findings.append(make_error("workflow_unknown", workflow, "No matching active plan."))
+    decision = decide(progress, preflight, workflow, findings)
+    route = decision["action"]
+    actions = _next_actions(config, ledger, plans, tasks, spec_dir, first_failing, findings, root)
+    if route != preflight:
+        label = f'{decision["workflow_id"]}/{decision["task_id"]}: ' if decision["task_id"] else ""
+        actions = [dict(action=route, kind="decide", command=None, why=label + decision["reason"],
+                        blocking=has_errors(findings) or route in ("blocked", "decide"))]
+    complete = scope.get("state") == "complete" and preflight == "none" and not has_errors(findings)
+    if require_complete and not complete:
+        findings.append(make_error("completion_incomplete", workflow or "project",
+                                   "Resolve outstanding work, acceptance and preflight gaps."))
     return {
         "valid": not has_errors(findings),
         "check": "status",
         "schema_version": SCHEMA_VERSION,
         "summary": {"config": config, "ledger": ledger, "plans": plans, "tasks": tasks},
         "recommended_route": route,
-        "next_actions": _next_actions(config, ledger, plans, tasks, spec_dir, first_failing, findings, root),
+        "next_actions": actions,
+        "progress": progress,
+        "decision": decision,
+        "completion": {"scope": "feature" if workflow is not None else "project",
+                       "workflow_id": workflow, "eligible": complete},
         "findings": findings,
         "limitations": STATUS_LIMITATIONS,
     }

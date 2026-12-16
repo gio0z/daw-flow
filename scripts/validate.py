@@ -161,6 +161,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "Aggregate read-only project status preflight.",
         project_root_help="Project root directory to inspect.",
     )
+    status_parser.add_argument("--workflow", help="Focus the advisory decision and completion check on one workflow ID.")
+    status_parser.add_argument("--require-complete", action="store_true",
+                               help="Fail if tracked scope is incomplete, unknown or cannot be verified.")
     status_parser.add_argument(
         "--agent-file",
         default=None,
@@ -375,7 +378,7 @@ def _run_tasks(args: argparse.Namespace) -> dict[str, Any]:
 def _run_status(args: argparse.Namespace) -> dict[str, Any]:
     proj_root = _resolve_project_root(args.project_root)
     try:
-        return validate_status(proj_root, args.agent_file)
+        return validate_status(proj_root, args.agent_file, args.workflow, args.require_complete)
     except OSError:
         _die("OS error computing status.")
 

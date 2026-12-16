@@ -57,6 +57,7 @@ import sys
 from typing import Any
 
 try:
+    from scripts.check_decision import compute_ready, fingerprint, recent_attempts, recovery
     from scripts import batch
     from scripts.check_config import parse_config_block
     from scripts.check_tasks import (
@@ -67,7 +68,6 @@ try:
         extract_manifest,
         extract_sources,
         load_task_files,
-        topological_depth,
         validate_manifest,
     )
     from scripts.daw_common import (
@@ -103,6 +103,7 @@ try:
         snapshot_tree_state,
     )
 except ImportError:
+    from check_decision import compute_ready, fingerprint, recent_attempts, recovery
     import batch  # type: ignore[import-not-found]
     from check_config import parse_config_block  # type: ignore[import-not-found]
     from check_tasks import (  # type: ignore[import-not-found]
@@ -113,7 +114,6 @@ except ImportError:
         extract_manifest,
         extract_sources,
         load_task_files,
-        topological_depth,
         validate_manifest,
     )
     from daw_common import (  # type: ignore[import-not-found]
@@ -260,63 +260,6 @@ def find_task(manifest: dict[str, Any], task_id: str) -> dict[str, Any]:
     raise RunnerError(f"Task {task_id!r} is not declared in the manifest.")
 
 
-def compute_ready(
-    manifest: dict[str, Any], accepted: set[str]
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return (ready, requires_human, blocked) task views.
-
-    ``accepted`` holds task ids the parent has already accepted at the current
-    revision. A task is ready when every dependency is accepted and the task
-    itself is ``afk`` — ``hitl`` tasks always wait for a human decision.
-    Ordering is deterministic: dependency depth first, then task id.
-    """
-    tasks = [t for t in manifest["tasks"] if isinstance(t, dict)]
-    by_id = {t["task_id"]: t for t in tasks}
-    accepted = {a for a in accepted if a in by_id}
-    depth = topological_depth(tasks)
-    ready: list[dict[str, Any]] = []
-    requires_human: list[dict[str, Any]] = []
-    blocked: list[dict[str, Any]] = []
-    for task in tasks:
-        task_id = task["task_id"]
-        if task_id in accepted:
-            continue
-        pending = [d for d in task.get("depends_on", []) if d in by_id and d not in accepted]
-        if task.get("autonomy") == "hitl":
-            requires_human.append(
-                {
-                    "task_id": task_id,
-                    "title": task.get("title"),
-                    "reason": "hitl: requires a live human decision before dispatch",
-                    "pending_dependencies": pending,
-                }
-            )
-            continue
-        if pending:
-            blocked.append(
-                {
-                    "task_id": task_id,
-                    "title": task.get("title"),
-                    "reason": "waiting on dependency acceptance: " + ", ".join(sorted(pending)),
-                    "pending_dependencies": sorted(pending),
-                }
-            )
-            continue
-        ready.append(
-            {
-                "task_id": task_id,
-                "title": task.get("title"),
-                "depth": depth.get(task_id, 0),
-                "parallel_safe": bool(task.get("parallel_safe")),
-                "verification_command": task.get("verification_command"),
-            }
-        )
-    ready.sort(key=lambda entry: (entry["depth"], entry["task_id"]))
-    requires_human.sort(key=lambda entry: entry["task_id"])
-    blocked.sort(key=lambda entry: entry["task_id"])
-    return ready, requires_human, blocked
-
-
 def parse_accepted(values: list[str] | None, accepted_file: str | None) -> set[str]:
     accepted: set[str] = set()
     for value in values or []:
@@ -419,6 +362,11 @@ def assemble_context(
         "## Acceptance criteria",
     ]
     header_lines += [f"- {item}" for item in task["acceptance_criteria"]]
+    policy = recovery(recent_attempts(project_root, task))
+    if policy["strategy"] == "diagnose":
+        header_lines += ["", "## Recovery",
+                         f"{policy['failure_streak']} consecutive failed checks for this task. Reproduce the failure, "
+                         "check the cause and change the approach before retrying. Keep all original checks."]
     if task.get("steps"):
         header_lines += ["", "## Steps (action / run / expected)"]
         for step in task["steps"]:
@@ -656,6 +604,7 @@ def run_verification(
         output = f"<!-- verification command not found: {argv[0]} -->\n"
 
     header = f"$ {' '.join(shlex.quote(part) for part in argv)}\nexit_code: {exit_code}\n"
+    header += f"task_sha256: {fingerprint(task)}\n"
     if branch:
         header += f"branch: {branch}\n"
     if commit:
@@ -691,8 +640,29 @@ def verb_next(args: argparse.Namespace) -> int:
     if not project_root.is_dir():
         raise RunnerError(f"Project root is not a directory: {project_root}")
     manifest, bodies, findings = load_manifest(pathlib.Path(args.plan), project_root)
+    if args.resume:
+        if args.accepted or args.accepted_file:
+            raise RunnerError("--resume takes acceptance only from the progress record.")
+        try:
+            from scripts.check_status import validate_status
+        except ImportError:
+            from check_status import validate_status
+        plan = pathlib.Path(args.plan).resolve()
+        workflow = manifest.get("workflow_id", plan.stem)
+        data = validate_status(project_root, workflow=workflow)
+        feature = next((f for f in data["progress"]["features"] if (project_root / f["plan"]).resolve() == plan), None)
+        if not feature or not data["valid"]:
+            raise RunnerError("Cannot restore this saved plan.", data["findings"])
+        decision = data["decision"]
+        result = _envelope("next", data["findings"], {
+            "workflow_id": workflow, "decision": decision, "progress": feature,
+            "accepted": [row["task_id"] for row in feature["tasks"] if row["state"] == "accepted"],
+            "next_task_id": decision["task_id"] if decision["action"] == "resume" else None,
+        })
+        _print(result, args.format)
+        return 0
     accepted = parse_accepted(args.accepted, args.accepted_file)
-    ready, requires_human, blocked = compute_ready(manifest, accepted)
+    ready, requires_human, blocked = compute_ready(manifest, accepted, project_root)
     result = _envelope(
         "next",
         findings,
@@ -2039,7 +2009,7 @@ def verb_batch(args: argparse.Namespace) -> int:
         if part.strip()
     ]
     accepted = parse_accepted(args.accepted, args.accepted_file)
-    ready, _, _ = compute_ready(manifest, accepted)
+    ready, _, _ = compute_ready(manifest, accepted, project_root)
     ready_ids = [entry["task_id"] for entry in ready]
 
     # A pinned task that is not ready would break its dependency contract, so
@@ -2239,7 +2209,7 @@ def _dry_run_afk(
     constitution_excerpt = _constitution_excerpt()
     project_config_excerpt = _project_config_excerpt(project_root)
     while processed < args.max_tasks:
-        ready, _, _ = compute_ready(manifest, dry_accepted)
+        ready, _, _ = compute_ready(manifest, dry_accepted, project_root)
         if not ready:
             stopped = "no_ready_task"
             break
@@ -2397,7 +2367,7 @@ def verb_run(args: argparse.Namespace) -> int:
         }
 
         while processed < args.max_tasks:
-            raw_ready, _, _ = compute_ready(manifest, accepted)
+            raw_ready, _, _ = compute_ready(manifest, accepted, project_root)
             ready = [entry for entry in raw_ready if entry["task_id"] not in failed]
             if not ready:
                 stopped = (
@@ -2511,6 +2481,8 @@ def build_parser() -> argparse.ArgumentParser:
         next_parser,
         accepted_help="Task id (or comma-separated ids) already accepted at the current revision.",
     )
+    next_parser.add_argument("--resume", action="store_true",
+                             help="Restore the parent-reviewed progress and decision for this saved plan.")
     next_parser.set_defaults(func=verb_next)
 
     context_parser = subparsers.add_parser("context", help="Assemble a bounded context pack for one task.")

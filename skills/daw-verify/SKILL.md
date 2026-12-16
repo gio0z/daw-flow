@@ -18,6 +18,9 @@ Generative reasoning designs test matrices and diagnoses failures; truth comes s
 
 ---
 
+
+For tracked work follow [progress and decisions](../../references/progress.md). Report current task evidence and remaining in-scope gaps to the parent, who owns the progress block and completion check. Preserve read-only role boundaries.
+
 ## 1. Trigger
 
 Invoke `daw-verify` when:

@@ -11,6 +11,9 @@ Converts design specs, architectural requirements, or change requests into concr
 
 ---
 
+
+For tracked work follow [progress and decisions](../../references/progress.md). Report current task evidence and remaining in-scope gaps to the parent, who owns the progress block and completion check. Preserve read-only role boundaries.
+
 ## 1. Trigger & Scope
 
 - Transitioning from design (`daw-design`) to implementation.
