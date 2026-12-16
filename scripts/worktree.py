@@ -1048,12 +1048,40 @@ def process_start_time(pid: int) -> str | None:
         return None
 
 
+def _windows_process_is_alive(pid: int) -> bool:
+    """Use a zero-timeout wait. os.kill(pid, 0) can signal a Windows console."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+
+    synchronize = 0x00100000
+    invalid_parameter = 87
+    handle = kernel.OpenProcess(synchronize, False, pid)
+    if not handle:
+        # A missing PID returns ERROR_INVALID_PARAMETER. An access error gives
+        # us no grounds to reclaim another process's lock.
+        return ctypes.get_last_error() != invalid_parameter
+    try:
+        return kernel.WaitForSingleObject(handle, 0) != 0  # WAIT_OBJECT_0 means exited
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def _process_is_alive(pid: int) -> bool:
     if pid <= 0:
         return False
+    if os.name == "nt":
+        return pid <= 0xFFFFFFFF and _windows_process_is_alive(pid)
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):
         return False
     except PermissionError:
         return True
@@ -1062,11 +1090,13 @@ def _process_is_alive(pid: int) -> bool:
 
 def _lock_holder_is_alive(payload: dict[str, Any]) -> bool:
     pid = payload.get("pid")
-    if not isinstance(pid, int) or pid <= 0 or not _process_is_alive(pid):
+    if type(pid) is not int or pid <= 0 or not _process_is_alive(pid):
         return False
     recorded_start = payload.get("start_time")
     current_start = process_start_time(pid)
-    return current_start is not None and recorded_start == current_start
+    # macOS and Windows do not expose /proc. Reclaim a live PID's lock
+    # only when two known process identities establish PID reuse.
+    return current_start is None or recorded_start is None or recorded_start == current_start
 
 
 class IntegrationLock:

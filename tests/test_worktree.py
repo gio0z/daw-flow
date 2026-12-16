@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
@@ -64,6 +65,28 @@ class IsolationRepoBase(unittest.TestCase):
         path = directory / "verify-1.log"
         path.write_text(header + "\noutput\n", encoding="utf-8")
         return path
+
+
+class LockHolderTests(unittest.TestCase):
+    def test_live_pid_with_unavailable_start_time_stays_locked(self):
+        with mock.patch.object(worktree, "_process_is_alive", return_value=True), \
+             mock.patch.object(worktree, "process_start_time", return_value=None):
+            for start in (None, "1234"):
+                self.assertTrue(worktree._lock_holder_is_alive({"pid": 99, "start_time": start}))
+
+    def test_pid_reuse_requires_two_known_distinct_times(self):
+        with mock.patch.object(worktree, "_process_is_alive", return_value=True), \
+             mock.patch.object(worktree, "process_start_time", return_value="456"):
+            self.assertTrue(worktree._lock_holder_is_alive({"pid": 99, "start_time": None}))
+            self.assertTrue(worktree._lock_holder_is_alive({"pid": 99, "start_time": "456"}))
+            self.assertFalse(worktree._lock_holder_is_alive({"pid": 99, "start_time": "123"}))
+
+    def test_windows_probe_never_signals_the_process(self):
+        with mock.patch.object(worktree.os, "name", "nt"), \
+             mock.patch.object(worktree.os, "kill", side_effect=AssertionError("unexpected signal")), \
+             mock.patch.object(worktree, "_windows_process_is_alive", return_value=True) as probe:
+            self.assertTrue(worktree._process_is_alive(99))
+            probe.assert_called_once_with(99)
 
 
 class IntegrationLockTests(IsolationRepoBase):

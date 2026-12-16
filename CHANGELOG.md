@@ -14,6 +14,8 @@ Convention: every entry with breaking or newly-enforced rules MUST include a `##
 
 ### Changed
 
+- Preserve integration locks held by live processes when start times are unavailable on macOS or Windows. Windows checks process liveness without signaling the lock holder.
+
 - The router loads role details on demand. Interviews prefer one decision and allow up to three independent questions per round. “Ikuti rekomendasi” adopts the presented defaults for that decision.
 - Unreadable manifests yield diagnostics. Task IDs must be safe single components. Source directories and individual task files are checked before reading.
 

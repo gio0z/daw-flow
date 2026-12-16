@@ -276,9 +276,9 @@ When a composite fails verification or conflicts (`batch_merge_conflict`, `batch
 
 Every operation that can mutate `daw/integration` acquires the file lock at `docs/daw/evidence/runner/integration.lock` (under the project's evidence directory): `run.py isolate`, `run.py batch`, `worktree.py prepare`, and `worktree.py merge` (and `run.py run` once migrated); `worktree.py commit`, `list`, and `remove` do not touch `daw/integration` and do not acquire it.
 
-- Acquired atomically via `os.open(..., os.O_CREAT | os.O_EXCL)` recording `pid`, `start_time` (from `/proc/<pid>/stat`), and `acquired_at`.
-- If a live process holds the lock (`pid` alive and `start_time` matching), the second operation refuses immediately before doing work with `integration_locked` (exit `2`).
-- If the holder process is gone, the stale lock is taken over (`integration_lock_stale` warning in `worktree.py`).
+- Acquired atomically via `os.open(..., os.O_CREAT | os.O_EXCL)` recording `pid`, `start_time` (from `/proc/<pid>/stat` when available), and `acquired_at`.
+- If a live process holds the lock (live PID with matching or unavailable start time), the second operation refuses immediately before doing work with `integration_locked` (exit `2`).
+- Windows uses a non-signaling process wait. Access denied retains the lock. If the holder process is gone or two known start times show PID reuse, the stale lock is taken over (`integration_lock_stale` warning in `worktree.py`).
 - Re-entrant within a process via `_LOCK_DEPTH` keyed by lock path so `run.py` can hold the lock for the whole batch while calling `worktree.py` helpers; released in `finally` only when the outermost holder exits.
 
 ### Content-hash escape check & batch-level window
