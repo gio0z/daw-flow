@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
@@ -64,6 +65,28 @@ class IsolationRepoBase(unittest.TestCase):
         path = directory / "verify-1.log"
         path.write_text(header + "\noutput\n", encoding="utf-8")
         return path
+
+
+class LockHolderTests(unittest.TestCase):
+    def test_live_pid_with_unavailable_start_time_stays_locked(self):
+        with mock.patch.object(worktree, "_process_is_alive", return_value=True), \
+             mock.patch.object(worktree, "process_start_time", return_value=None):
+            for start in (None, "1234"):
+                self.assertTrue(worktree._lock_holder_is_alive({"pid": 99, "start_time": start}))
+
+    def test_pid_reuse_requires_two_known_distinct_times(self):
+        with mock.patch.object(worktree, "_process_is_alive", return_value=True), \
+             mock.patch.object(worktree, "process_start_time", return_value="456"):
+            self.assertTrue(worktree._lock_holder_is_alive({"pid": 99, "start_time": None}))
+            self.assertTrue(worktree._lock_holder_is_alive({"pid": 99, "start_time": "456"}))
+            self.assertFalse(worktree._lock_holder_is_alive({"pid": 99, "start_time": "123"}))
+
+    def test_windows_probe_never_signals_the_process(self):
+        with mock.patch.object(worktree.os, "name", "nt"), \
+             mock.patch.object(worktree.os, "kill", side_effect=AssertionError("unexpected signal")), \
+             mock.patch.object(worktree, "_windows_process_is_alive", return_value=True) as probe:
+            self.assertTrue(worktree._process_is_alive(99))
+            probe.assert_called_once_with(99)
 
 
 class IntegrationLockTests(IsolationRepoBase):
@@ -227,7 +250,7 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("app.py", state)
         self.assertEqual(
             state["app.py"],
-            hashlib.sha256(b"VALUE = 2\n").hexdigest(),
+            hashlib.sha256((self.repo / "app.py").read_bytes()).hexdigest(),
         )
 
     def test_an_untracked_directory_is_expanded_into_its_files(self) -> None:
@@ -272,7 +295,7 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("renamed.py", state)
         self.assertEqual(
             state["renamed.py"],
-            hashlib.sha256(b"VALUE = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "renamed.py").read_bytes()).hexdigest(),
         )
 
     def test_a_path_with_a_space_is_recorded_verbatim(self) -> None:
@@ -281,16 +304,24 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("spaced name.py", state)
         self.assertEqual(
             state["spaced name.py"],
-            hashlib.sha256(b"x = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "spaced name.py").read_bytes()).hexdigest(),
         )
 
     def test_a_path_with_a_tab_is_recorded_verbatim(self) -> None:
+        if sys.platform == "win32":
+            # NTFS via Win32 disallows tab in a filename. Exercise the exact
+            # porcelain input and the literal hashing path without creating it.
+            with mock.patch.object(worktree, "run_git", return_value=(0, "?? tab\tname.py\0", "")), \
+                 mock.patch.object(worktree, "compute_sha256", return_value="digest") as digest:
+                self.assertEqual(worktree.snapshot_tree_state(self.repo), {"tab\tname.py": "digest"})
+                digest.assert_called_once_with(self.repo / "tab\tname.py")
+            return
         (self.repo / "tab\tname.py").write_text("x = 1\n", encoding="utf-8")
         state = worktree.snapshot_tree_state(self.repo)
         self.assertIn("tab\tname.py", state)
         self.assertEqual(
             state["tab\tname.py"],
-            hashlib.sha256(b"x = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "tab\tname.py").read_bytes()).hexdigest(),
         )
 
     def test_a_non_ascii_path_is_recorded_verbatim(self) -> None:
@@ -299,7 +330,7 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("café.py", state)
         self.assertEqual(
             state["café.py"],
-            hashlib.sha256(b"x = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "café.py").read_bytes()).hexdigest(),
         )
 
     def test_a_path_that_disappears_from_the_after_map_is_an_escape(self) -> None:
@@ -466,6 +497,20 @@ class CommitTests(IsolationRepoBase):
         self.assertTrue(outcome["committed"])
         message = _git(task_worktree, "log", "-1", "--pretty=%s").strip()
         self.assertEqual(message, "task(TASK-01): Rotate token")
+
+    def test_line_endings_normalized_by_staging_are_a_noop(self) -> None:
+        _git(self.repo, "config", "core.autocrlf", "true")
+        worktree.prepare_isolation(self.repo, ".worktrees", None, "TASK-01", "Rotate token")
+        task = self.repo / ".worktrees" / "TASK-01"
+        before = _git(task, "rev-parse", "HEAD").strip()
+        (task / "app.py").write_bytes(b"VALUE = 1\n")
+        outcome = worktree.commit_task_work(task, "TASK-01", "Rotate token")
+        self.assertFalse(outcome["committed"])
+        self.assertEqual(outcome["commit"], before)
+        self.assertEqual(_git(task, "status", "--porcelain"), "")
+        (task / "app.py").write_bytes(b"VALUE = 2\n")
+        self.assertTrue(worktree.commit_task_work(task, "TASK-01", "Rotate token")["committed"])
+        self.assertEqual(_git(task, "show", "HEAD:app.py"), "VALUE = 2\n")
 
     def test_commit_is_a_noop_when_nothing_changed(self) -> None:
         worktree.prepare_isolation(self.repo, ".worktrees", None, "TASK-01", "Rotate token")

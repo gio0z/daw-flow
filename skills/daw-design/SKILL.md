@@ -11,6 +11,9 @@ The design module governs structural analysis, architectural evaluation, domain 
 
 ---
 
+
+Before selecting documents, use [product profiles](../../references/product-profiles.md). Declare observed capabilities, run `daw profile` where available and attach only triggered sections to their canonical owners. Use plain language and prefer one question. Accept “ikuti rekomendasi” for the explicit recommendation, subject to the separate approval rules.
+
 ## 1. Trigger & Scope
 
 ### When to Invoke
@@ -90,7 +93,7 @@ The design module governs structural analysis, architectural evaluation, domain 
 1. When requirements are ambiguous, trade-offs depend on unstated business priorities, or conflicting constraints arise, trigger the [Shared Grilling Protocol](../../references/grilling.md).
 2. **Technical Research Before User Inquiries:** Before querying the operator about technical uncertainties, non-destructively research workspace code, dependencies, schemas, and official documentation. Record architectural decisions, technical rationale, alternatives considered, and authoritative citations directly in the appropriate existing specification section (e.g. `techstack.md`, ADR section in architecture doc, or `blueprint.md`) — no mandatory separate `research.md`.
 3. Ground all fact-discoverable items through codebase inspection before asking the user.
-4. Elicit in bounded rounds (maximum 5 prioritized questions per round) ordered by `impact × uncertainty`. Sequence dependent trade-offs **one at a time** along the active decision frontier; batch only independent choices up to 5 per round.
+4. Elicit in bounded rounds (maximum 3 prioritized questions per round) ordered by `impact × uncertainty`. Sequence dependent trade-offs **one at a time** along the active decision frontier; batch only independent choices up to 3 per round.
 5. **Native Clarify Transport:** Follow [Native Interactive Clarification Transport (Canonical Rule)](../../references/grilling.md#native-interactive-clarification-transport-canonical-rule) for unresolved material user decisions only. Cancel/unanswered remains unresolved, never default consent; clarification does not replace required provider/security point-of-risk approval.
 6. Frame questions with concrete agent recommendations and technical rationales when evaluating trade-offs; prompt for open user preferences when new business direction is required without forcing arbitrary assumptions. Avoid false dichotomies, answered questions, or internal naming queries.
 7. Waive formal grilling for direct questions, routine engineering details, or small settled changes.

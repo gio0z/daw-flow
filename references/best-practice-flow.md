@@ -19,7 +19,7 @@ DAW realization: `references/constitution.md` is loaded in mandatory governance,
 
 Borrowed from **superpowers**' brainstorming-to-plan discipline and **spec-kit**'s `/specify`: the agent interviews for the material decisions and writes a spec before any decomposition.
 
-DAW realization: `references/grilling.md` fixes the question protocol (native clarification transport, frontier ordering, at most five questions per round), and multi-step authorized work persists a proportional specification per `references/workflow-artifacts.md` before `daw-plan` runs.
+DAW realization: `references/grilling.md` fixes the question protocol (native clarification transport, frontier ordering, at most three questions per round), and multi-step authorized work persists a proportional specification per `references/workflow-artifacts.md` before `daw-plan` runs.
 
 ### BPF-3 — Plan as vertical slices with one-action steps
 

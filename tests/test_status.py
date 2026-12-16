@@ -129,7 +129,7 @@ class StatusTestBase(unittest.TestCase):
 
 
 class TestStatus(StatusTestBase):
-    def test_clean_project_recommends_none(self) -> None:
+    def test_unmapped_contract_recommends_reconciliation(self) -> None:
         self.write_config()
         self.write_task("T1", complete=True)
         code, data = self.run_status()
@@ -138,7 +138,7 @@ class TestStatus(StatusTestBase):
         self.assertEqual(data["summary"]["config"], "ok")
         self.assertEqual(data["summary"]["ledger"], "not_applicable")
         self.assertEqual(data["summary"]["tasks"], {"complete_valid": 1, "complete_invalid": 0, "in_progress": 0})
-        self.assertEqual(data["recommended_route"], "none")
+        self.assertEqual(data["recommended_route"], "reconcile")
         actions = data.get("next_actions")
         self.assertIsInstance(actions, list)
         self.assertTrue(actions)
@@ -229,7 +229,7 @@ class TestStatus(StatusTestBase):
         self.assertEqual(code, 0, data)
         self.assertEqual(data["summary"]["tasks"]["in_progress"], 1)
         self.assertIn("status_task_in_progress", [f["code"] for f in data["findings"]])
-        self.assertEqual(data["recommended_route"], "none")
+        self.assertEqual(data["recommended_route"], "reconcile")
         actions = data.get("next_actions")
         self.assertIsInstance(actions, list)
         self.assertTrue(actions)
@@ -275,7 +275,7 @@ class TestStatus(StatusTestBase):
         self.assertTrue(data["next_actions"][0]["blocking"])
         self.assertIn("docs/daw/plans/", data["next_actions"][0]["why"])
 
-    def test_specs_with_plan_recommend_none(self) -> None:
+    def test_marker_alone_cannot_authorize_completion(self) -> None:
         self.write_config()
         (self.root / "docs" / "specs" / "prd.md").write_text("# PRD\n", encoding="utf-8")
         (self.root / "docs" / "plans").mkdir(parents=True)
@@ -302,7 +302,7 @@ class TestStatus(StatusTestBase):
         data = json.loads(res.stdout)
 
         self.assertEqual(data["summary"]["plans"], "ok", data)
-        self.assertEqual(data["recommended_route"], "none")
+        self.assertEqual(data["recommended_route"], "reconcile")
 
     def test_relocated_plan_is_accepted(self) -> None:
         # The documented plan location is docs/daw/plans/; a project that keeps
@@ -319,7 +319,7 @@ class TestStatus(StatusTestBase):
         )
         code, data = self.run_status()
         self.assertEqual(data["summary"]["plans"], "ok", data)
-        self.assertEqual(data["recommended_route"], "none")
+        self.assertEqual(data["recommended_route"], "reconcile")
 
     def test_legacy_evidence_directory_is_still_discovered(self) -> None:
         self.write_config()

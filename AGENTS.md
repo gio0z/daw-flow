@@ -32,6 +32,9 @@
     - `scripts/check_ledger.py`: spec-ledger validation (`ledger`).
     - `scripts/check_config.py`: DAW configuration block validation (`config`), including `daw_version`.
     - `scripts/check_status.py`: aggregate `status` preflight composition (owns no rules of its own).
+    - `scripts/check_progress.py` joins plans, observed contracts and parent records. Follow [progress and recovery](references/progress.md).
+    - `scripts/check_decision.py` shares dependency ordering and bounded recovery estimates with the runner.
+    - `scripts/product_profile.py` selects [product-specific coverage](references/product-profiles.md) without writing documents.
     - `scripts/check_flow.py`: adopted best-practice flow mapping (`flow`).
     - `scripts/check_surface.py`: role-based UI surface-session validation (`verify`), also consumed by `contract` at `complete`.
     - `scripts/check_tasks.py`: task-manifest extraction and structural validation (`tasks`), shared with the execution runner.
@@ -42,7 +45,8 @@
 - **Parallel Batch Mechanism:** [`scripts/batch.py`](scripts/batch.py) determines prefix-aware disjoint write sets for parallel batches (consumed by `scripts/run.py`, never importing it) and runs the composite branch merge gate (`merge_composite_branch`).
 - **Packaging, CLI & Offline Installer:**
   - [`scripts/install.py`](scripts/install.py): Offline, standard-library installer (`install`, `status`, `uninstall`, `doctor`) with receipt verification, `--link` dev mode, `--agent all`, pre-mutation tamper checks, and sibling alias symlinks.
-  - [`scripts/daw.py`](scripts/daw.py): Unified stdlib CLI entrypoint (`daw`) dispatching to `route`, `validate`, `run`, `worktree`, `install`, `derive-ledger`, `derive-tasks`, and `feedback`.
+  - [`scripts/daw.py`](scripts/daw.py): Unified stdlib CLI entrypoint (`daw`) dispatching to `decide`, `profile`, `route`, `validate`, `run`, `worktree`, `install`, `derive-ledger`, `derive-tasks`, and `feedback`.
+  - [`scripts/decide.py`](scripts/decide.py): [Optional decision providers](references/decisions.md) for intake. Keep provider I/O out of the offline router, validators and execution runner.
   - [`scripts/feedback.py`](scripts/feedback.py): Opt-in, read-only sanitized usage feedback generator and optional `gh` issue submitter targeting `gio0z/daw-flow` (offline by default; evidence scanning retains structural finding codes only, and operator free text is redacted for absolute paths, git SHAs, task IDs, credential assignments, and opaque token runs).
   - [`scripts/package_layout.py`](scripts/package_layout.py): Packaging and distribution layout contract (`OPERATIONAL_SCRIPTS`, `REQUIRED_FILES`, `REQUIRED_DIRS`, `OPTIONAL_DIRS`, `operational_entries`).
   - [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) & [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json): Claude Code native plugin and marketplace manifests.
@@ -97,7 +101,7 @@
 ## DAW Configuration
 
 - schema: 1
-- daw_version: 0.6.0
+- daw_version: 0.7.0
 - spec_dir: docs
 - test_command: python3 -m unittest discover -s tests -p "test_*.py"
 - lint_command: none

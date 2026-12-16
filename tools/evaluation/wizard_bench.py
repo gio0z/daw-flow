@@ -70,6 +70,35 @@ def count_questions(questions_text: str) -> int:
     return count if count > 0 else (1 if questions_text.strip() else 0)
 
 
+def efficiency(prompts: list[Path], questions: list[str]) -> dict[str, Any]:
+    """Count real clarification rounds and agent-reported tokens; never infer missing usage."""
+    measured = []
+    for prompt in prompts:
+        usage = prompt.with_suffix(".usage.json")
+        if not usage.is_file() or usage.is_symlink():
+            continue
+        try:
+            raw = json.loads(usage.read_text(encoding="utf-8"))
+            pair = (raw["input_tokens"], raw["output_tokens"])
+            if all(type(n) is int and n >= 0 for n in pair):
+                measured.append(pair)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            continue
+    complete = bool(prompts) and len(prompts) == len(measured)
+    rounds = [count_questions(q) for q in questions]
+    return {
+        "agent_calls": len(prompts),
+        "measured_calls": len(measured),
+        "input_tokens": sum(item[0] for item in measured) if complete else None,
+        "output_tokens": sum(item[1] for item in measured) if complete else None,
+        "total_tokens": sum(sum(item) for item in measured) if complete else None,
+        "prompt_bytes": sum(p.stat().st_size for p in prompts),
+        "clarification_rounds": len(rounds),
+        "max_questions_per_round": max(rounds, default=0),
+        "over_budget_rounds": sum(n > 3 for n in rounds),
+    }
+
+
 def evaluate_judge(judge_data: Any, scenario: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(judge_data, dict):
         raise ValueError("Judge output must be a JSON object")
@@ -218,6 +247,7 @@ def run_scenario(
     grade_duration = 0.0
     judge_duration = 0.0
 
+    prompts: list[Path] = []
     turns_used = 0
     question_count = 0
     docs_produced: list[str] = []
@@ -253,7 +283,9 @@ def run_scenario(
             prompt_file = run_dir / f"turn_{turn}_prompt.md"
             prompt_file.write_text(turn_prompt, encoding="utf-8")
 
+            prompts.append(prompt_file)
             subs = {
+                "{usage_file}": str(prompt_file.with_suffix(".usage.json")),
                 "{prompt_file}": str(prompt_file),
                 "{workspace}": str(interview_workspace),
                 "{suite_root}": str(suite_root),
@@ -361,6 +393,7 @@ def run_scenario(
             "agent_label": agent_label,
             "status": status,
             "turns_used": turns_used,
+            "efficiency": efficiency(prompts, all_questions_text),
             "question_count": question_count,
             "docs_produced": docs_produced,
             "pass_rate": 0.0,
@@ -402,7 +435,9 @@ def run_scenario(
     build_prompt_file = run_dir / "build_prompt.md"
     build_prompt_file.write_text(build_prompt, encoding="utf-8")
 
+    prompts.append(build_prompt_file)
     build_subs = {
+        "{usage_file}": str(build_prompt_file.with_suffix(".usage.json")),
         "{prompt_file}": str(build_prompt_file),
         "{workspace}": str(build_workspace),
         "{suite_root}": "",
@@ -524,6 +559,7 @@ def run_scenario(
         "agent_label": agent_label,
         "status": status,
         "turns_used": turns_used,
+        "efficiency": efficiency(prompts, all_questions_text),
         "question_count": question_count,
         "docs_produced": docs_produced,
         "pass_rate": pass_rate,
@@ -604,7 +640,14 @@ def aggregate_summary(results: list[dict[str, Any]], scenarios: list[str]) -> di
         )
         infra_failures = sum(1 for r in arm_results if r.get("status") in ("runner_failed", "grading_failed"))
 
+        metrics = [r["efficiency"] for r in arm_results if "efficiency" in r]
+        tokens = [m["total_tokens"] for m in metrics if m["total_tokens"] is not None]
+        interactions = [m["clarification_rounds"] for m in metrics]
         arms_data[arm] = {
+            "measured_token_runs": len(tokens),
+            "mean_tokens": round(sum(tokens) / len(tokens), 2) if tokens else None,
+            "mean_clarification_rounds": round(sum(interactions) / len(interactions), 2) if interactions else None,
+            "over_budget_rounds": sum(m["over_budget_rounds"] for m in metrics),
             "runs": len(arm_results),
             "completed": completed,
             "agent_failures": agent_failures,

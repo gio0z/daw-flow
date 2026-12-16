@@ -10,6 +10,9 @@ Implementation and code construction enforcing appropriate behavioral testing, m
 
 ---
 
+
+For tracked work follow [progress and decisions](../../references/progress.md). Report current task evidence and remaining in-scope gaps to the parent, who owns the progress block and completion check. Preserve read-only role boundaries.
+
 ## 1. Trigger & When to Use
 
 Invoke `daw-build` when:

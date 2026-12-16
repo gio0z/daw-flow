@@ -56,7 +56,7 @@ class TestDocGateBoundary(unittest.TestCase):
         # Create basic structure inside root
         (self.proj_root / "docs" / "architecture").mkdir(parents=True, exist_ok=True)
         (self.proj_root / "evidence").mkdir(parents=True, exist_ok=True)
-        (self.proj_root / "evidence" / "source.md").write_text("Valid evidence statement.\n", encoding="utf-8")
+        (self.proj_root / "evidence" / "source.md").write_bytes(b"Valid evidence statement.\n")
 
     def tearDown(self) -> None:
         self.tmp_dir.cleanup()

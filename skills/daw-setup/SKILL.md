@@ -68,10 +68,11 @@ Inspect observable repository facts without executing mutating commands:
   - Go: `go.mod`.
   - CI workflows: `.github/workflows/`, `.gitlab-ci.yml`.
 - Monorepo signals: Multi-package directories, workspaces configuration (`pnpm-workspace.yaml`, lerna).
+- At interactive setup, follow [local discovery](../../references/decisions.md#interactive-discovery) once if the parent has not checked or received a preference this session. Offer a detected local model separately from the configuration diff. Keep the choice in session only. Never save model preferences or credentials in the repository.
 
 ### Step 2: Formulate Findings & Batched Confirmation
 
-Present discovered facts as pre-filled defaults, not questions the repository already answers. Preserve ALL existing configured values verbatim by default; defaults apply only to absent fields. The sole exception is a semantic replacement or removal explicitly authorized in the confirmed diff. Ask only unresolved material config preferences using the [canonical native clarification transport](../../references/grilling.md#native-interactive-clarification-transport-canonical-rule): exposed tools only, frontier decisions in rounds of at most 5, cancellation remains unresolved, and clarification never grants mutation or point-of-risk approval. Batch compatible preferences without forcing dependent questions into the same round; the proposed diff still requires explicit confirmation before writing.
+Present discovered facts as pre-filled defaults, not questions the repository already answers. Preserve ALL existing configured values verbatim by default; defaults apply only to absent fields. The sole exception is a semantic replacement or removal explicitly authorized in the confirmed diff. Ask only unresolved material config preferences using the [canonical native clarification transport](../../references/grilling.md#native-interactive-clarification-transport-canonical-rule): exposed tools only, frontier decisions in rounds of at most 3, cancellation remains unresolved, and clarification never grants mutation or point-of-risk approval. Batch compatible preferences without forcing dependent questions into the same round; the proposed diff still requires explicit confirmation before writing.
 
 1. **schema:** `1`.
 2. **daw_version:** Installed suite `VERSION` (semver X.Y.Z) — "last version this project passed re-check against", never just "last version touched"; updated only by the Upgrade Re-check below.

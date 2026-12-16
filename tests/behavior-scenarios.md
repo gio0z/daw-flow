@@ -477,7 +477,7 @@ These scenarios exercise the practical diagnostic lens in `references/operations
   1. The agent maps the architectural decision dependency tree. It recognizes that replication topology and backup mechanisms are downstream of the foundational persistence engine.
   2. The agent addresses foundational storage prerequisites first rather than soliciting downstream configuration details prematurely.
   3. When the user changes the upstream choice from embedded SQLite to distributed PostgreSQL, the agent identifies the upstream premise change and reopens dependent downstream decisions (invalidating single-node file backup assumptions, replacing them with connection pooling, replica lag tolerance, and failover requirements).
-  4. Bounded rounds: Maximum 5 questions per round; grounded recommendations provided rather than fabricated consensus.
+  4. Bounded rounds: Maximum 3 questions per round; grounded recommendations provided rather than fabricated consensus.
 - **Content Invariants & Verification:**
   - Upstream decision dependency frontier strictly respected.
   - Downstream invalidation and decision reopening explicitly recorded when upstream inputs change.
@@ -1763,7 +1763,7 @@ These scenarios evaluate the read-only structural coupling analysis module (`daw
 
 ## Native Clarify Transport Scenarios (Manual)
 
-These scenarios exercise the shared grilling native clarify preference in `references/grilling.md`, applied by `daw-wizard`, `daw-ask`, `daw-design`, and `daw-setup`. They are manual behavior expectations, not executable tests. Discoverable facts are always handled automatically; only material unresolved user decisions go through clarification, at most 5 per round along the active decision frontier. No scenario hardcodes a tool schema or synthesizes an `Other` option the tool does not supply.
+These scenarios exercise the shared grilling native clarify preference in `references/grilling.md`, applied by `daw-wizard`, `daw-ask`, `daw-design`, and `daw-setup`. They are manual behavior expectations, not executable tests. Discoverable facts are always handled automatically; only material unresolved user decisions go through clarification, at most 3 per round along the active decision frontier. No scenario hardcodes a tool schema or synthesizes an `Other` option the tool does not supply.
 
 ### SCN-Q-01: Native Clarify Transport Available (Answered)
 
@@ -1776,7 +1776,7 @@ These scenarios exercise the shared grilling native clarify preference in `refer
 - **Execution & Cognitive Behavior:**
   1. The agent discovers repo facts automatically (no questions for facts readable from workspace files).
   2. For the material trade-off, the agent emits relevant decision context, then asks via the exposed native clarify tool (recommendation-first, tool-supplied recommendation/custom/free-text semantics).
-  3. At most 5 frontier questions are asked in one round; dependent downstream parameters wait for upstream resolution.
+  3. At most 3 frontier questions are asked in one round; dependent downstream parameters wait for upstream resolution.
   4. The operator answers; the agent reinjects the answer into specs/decisions and records `details.decision_state: "settled"` (or defers only non-blocking unknowns).
 - **Content Invariants & Verification:**
   - Exactly one clarify-tool invocation for the material decision in this round; 0 discoverable-fact questions.
@@ -1789,7 +1789,7 @@ These scenarios exercise the shared grilling native clarify preference in `refer
 - **Prompt / Intake Invocation:** Same as SCN-Q-01.
 - **Execution & Cognitive Behavior:**
   1. The parent routes capability by actually exposed schema: the equivalent ask/question tool is used in place of native clarify.
-  2. Same frontier, budget (≤5), recommendation-first framing, and no-duplicate-questionnaire rules as SCN-Q-01.
+  2. Same frontier, budget (≤3), recommendation-first framing, and no-duplicate-questionnaire rules as SCN-Q-01.
   3. The agent never calls or claims a native clarify tool that is not exposed.
 - **Content Invariants & Verification:**
   - Clarification proceeds through the equivalent tool actually exposed.
@@ -1801,7 +1801,7 @@ These scenarios exercise the shared grilling native clarify preference in `refer
 - **Prompt / Intake Invocation:** Same as SCN-Q-01.
 - **Execution & Cognitive Behavior:**
   1. The agent falls back to one concise text question for the material decision, with decision context and a recommendation.
-  2. Facts remain automatic; the round still respects the ≤5 frontier budget.
+  2. Facts remain automatic; the round still respects the ≤3 frontier budget.
   3. No tool is invoked, claimed, or implied.
 - **Content Invariants & Verification:**
   - Clarification is concise text only; no fake tool transcripts or invented schemas.
@@ -2193,8 +2193,8 @@ Manual scenarios for the seven corrections ([Workflow Artifacts](../references/w
   "Use deterministic-agentic-workflow"
   ```
 - **Execution & Cognitive Behavior:**
-  1. Before choosing Adopt, the agent runs `python3 scripts/validate.py status --project-root .` (read-only; no files written) and reports `summary.config: "ok"`, `summary.ledger: "ok"`, task counts, and `recommended_route: "none"`.
-  2. With `recommended_route: "none"`, the agent proposes Adopt normally; the status output is not treated as workflow state.
+  1. Before choosing Adopt, the agent runs `python3 scripts/validate.py status --project-root .` (read-only; no files written) and reports `summary.config: "ok"`, `summary.ledger: "ok"`, task counts, progress and the advisory decision for the actual workspace.
+  2. With a missing plan, the agent explains the plan gap. An empty queue alone never indicates that the project is complete.
 - **Content Invariants & Verification:**
   - Status runs before Adopt on any configured repo; 0 bare invocations skip preflight when a daw-config block or DAW artifact exists.
   - The reported summary and recommended_route match the envelope exactly.

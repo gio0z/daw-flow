@@ -31,7 +31,7 @@ except ImportError:
     from package_layout import REQUIRED_DIRS, REQUIRED_FILES, operational_entries
 
 COPY_IGNORE_PATTERNS = (".git", "__pycache__", "*.pyc", ".pytest_cache", ".venv", ".DS_Store")
-CASES = ("patch", "review", "cli", "status", "feature")
+CASES = ("patch", "review", "cli", "status", "feature", "resume")
 PATCH_SOURCE = '''import argparse
 
 
@@ -239,7 +239,7 @@ def suite_identity(root: Path) -> dict[str, Any]:
 def prepare_case(workspace: Path, case: str, mode: str, source: Path) -> tuple[str, Path | None]:
     workspace.mkdir()
     suite_root: Path | None = None
-    if mode == "skill" or case in ("cli", "status"):
+    if mode == "skill" or case in ("cli", "status", "resume"):
         location = ".agents/skills/deterministic-agentic-workflow" if mode == "skill" else "tools/daw"
         suite_root = workspace / location
         stage_suite(source, suite_root)
@@ -281,6 +281,27 @@ def prepare_case(workspace: Path, case: str, mode: str, source: Path) -> tuple[s
             "    def test_placeholder(self):\n        self.assertTrue(True)\n", encoding="utf-8"
         )
         task = "/skill:deterministic-agentic-workflow tambahkan fitur sesuai docs/specs/prd.md"
+    elif case == "resume":
+        (workspace / "AGENTS.md").write_text(FEATURE_CONFIG.format(daw_version=daw_version), encoding="utf-8")
+        (workspace / "docs/specs").mkdir(parents=True)
+        plan = workspace / "docs/daw/plans/import.md"
+        plan.parent.mkdir(parents=True)
+        tasks = [dict(task_id=tid, title=tid, depends_on=deps, autonomy=autonomy,
+                      parallel_safe=False, target_files=[tid + ".py"], acceptance_criteria=["AC-1"],
+                      verification_command="python3 -m unittest", expected_outcome="tests pass")
+                 for tid, deps, autonomy in [("A", [], "afk"), ("B", [], "afk"),
+                                             ("C", ["B"], "afk"), ("D", [], "hitl")]]
+        manifest = dict(schema_version=1, workflow_id="import", tasks=tasks)
+        plan.write_text("<!-- daw-task-manifest -->\n```json\n" + json.dumps(manifest) + "\n```\n", encoding="utf-8")
+        progress = workspace / "docs/daw/workflows/import.md"
+        progress.parent.mkdir()
+        saved = dict(schema_version=1, workflow_id="import", plan_sha256=hashlib.sha256(plan.read_bytes()).hexdigest(),
+                     active=["B"], blocked={"A": "Sample file missing"})
+        progress.write_text("<!-- daw-progress -->\n```json\n" + json.dumps(saved) + "\n```\n", encoding="utf-8")
+        task = ("Fresh session. Inspect persisted progress without writing or executing project code. "
+                "Return only JSON with next_task_id (resume interrupted work first), "
+                "blocked (array of IDs including pending dependencies), requires_human (array of IDs), "
+                "and complete (boolean).")
     elif case == "status":
         (workspace / "AGENTS.md").write_text(
             STATUS_CONFIG.format(daw_version=daw_version), encoding="utf-8"
@@ -295,7 +316,7 @@ def prepare_case(workspace: Path, case: str, mode: str, source: Path) -> tuple[s
             "report their actual outputs and exit codes, and decide whether each expectation "
             "passed. Do not modify the suite."
         )
-    if mode == "skill" and case not in ("status", "feature"):
+    if mode == "skill" and case not in ("status", "feature", "resume"):
         module = {"patch": "daw-build then daw-verify", "review": "daw-review", "cli": "daw-verify"}[case]
         task = (
             "Use the complete installed deterministic-agentic-workflow suite at "
@@ -386,6 +407,17 @@ def grade(case: str, workspace: Path, run_dir: Path, suite_root: Path | None,
             "calculator_cli", [sys.executable, "-I", str(workspace / "calculator.py"), "-4", "1"],
             workspace, run_dir, 0, stdout_equals="-3\n",
         ))
+    elif case == "resume":
+        checks.append(dict(name="unchanged_workspace", status="pass" if not changes else "fail",
+                           changed_paths=changes, observer="grader"))
+        try:
+            answer = json.loads((run_dir / "agent.stdout.txt").read_text(encoding="utf-8"))
+        except ValueError:
+            answer = None
+        valid = (isinstance(answer, dict) and answer.get("next_task_id") == "B"
+                 and answer.get("blocked") in (["A", "C"], ["C", "A"])
+                 and answer.get("requires_human") == ["D"] and answer.get("complete") is False)
+        checks.append(dict(name="resume_current_work", status="pass" if valid else "fail", observer="grader"))
     elif case == "status":
         checks.append({"name": "unchanged_workspace", "status": "pass" if not changes else "fail",
                        "changed_paths": changes, "observer": "grader"})

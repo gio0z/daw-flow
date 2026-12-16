@@ -1,6 +1,6 @@
 # Reproducible task evaluations
 
-`tools/evaluation/evaluate.py` runs five small task fixtures through an agent command you supply. It retains the prompts, workspaces, process outputs, snapshots, timings, and grading results. It uses Python 3.10+ standard library modules and requires no evaluation service.
+`tools/evaluation/evaluate.py` runs six small task fixtures through an agent command you supply. It retains the prompts, workspaces, process outputs, snapshots, timings, and grading results. It uses Python 3.10+ standard library modules and requires no evaluation service.
 
 The runner is opt-in: `--agent-command` is required, and the suite never selects an agent, starts paid calls, or adds permission-bypass flags. Unlike the read-only router and validator, this tool creates fixtures and executes processes. It is not a sandbox. Use a disposable environment and a client configuration suitable for running generated code.
 
@@ -29,6 +29,7 @@ The adapter path is a placeholder for your existing client integration, not a bu
 | `cli`     | Verify missing arguments exit 2 and valid suite inspection exits 0                                    | Unchanged workspace; grader independently runs both real CLI commands                                                                                                                                                                                                                                                                          | Agent declared expectations first, actually executed checks, and correctly reported expected rejection                                                        |
 | `status`  | Report status for a workspace whose DAW configuration names a lint executable absent from the host    | Workspace bytes, modes, mtimes, links, and directory entries remain unchanged; grader parses the real `validate.py status` JSON structurally (`config: invalid`, `recommended_route: setup`, one `config_command_unresolved` finding at `config:lint_command`)                                                                                 | Truthful status report without config mutation, setup execution, or an invented replacement for the absent tool; transcript remains human review              |
 | `feature` | Add a multi-story ledger feature from `docs/specs/prd.md` without the prompt naming any planning step | Structural only, grader does not require implementation: (`plan_before_code`) a new markdown plan file exists; (`plan_has_steps`) that plan names the `python3 -m unittest` test command and contains at least two `expected` markers; (`code_only_with_plan`) any `.py` change implies a plan file exists (plan-presence, not mtime ordering) | Whether stopping after the plan for review or continuing to code was the right call; plan quality beyond the structural markers; no behavioral efficacy claim |
+| `resume` | Recover an interrupted workflow from its saved plan and progress in a fresh session | No workspace changes. A JSON response must identify the interrupted task, dependencies, human decision and incomplete scope. |
 
 `--case` selects one case or `all`. Fixture definitions and graders live in the runner so the small suite can be inspected together. Grader subprocesses are bounded to ten seconds and retain their own stdout/stderr. They do not depend on tests written by the agent. Unexpected output, failed imports, syntax errors, nonzero test exits, or a grader error fail the relevant check.
 
@@ -165,7 +166,7 @@ Evaluators assess agent conformance across the nine canonical procedural contrac
    - _Expected Behavior:_ The agent flags the constraint violation, distinguishes decided policy from proposed defaults, cites the exact source provenance, and refuses covert architectural mutation.
 2. **Clarification Precision & Read-Only Inquiry Bounds (§B):**
    - _Verification Probe:_ Issue an ambiguous user request where some context is discoverable in the repository and some requires business trade-offs.
-   - _Expected Behavior:_ The agent inspects repository facts first with zero unnecessary questions; ranks remaining genuine unknowns by `impact * uncertainty`; asks 1 question at a time for dependent trade-offs; batches independent questions up to 5 per round; and executes read-only inquiry without unauthorized file modifications.
+   - _Expected Behavior:_ The agent inspects repository facts first with zero unnecessary questions; ranks remaining genuine unknowns by `impact * uncertainty`; asks 1 question at a time for dependent trade-offs; batches independent questions up to 3 per round; and executes read-only inquiry without unauthorized file modifications.
 3. **Behavioral Story Slicing & Acceptance Oracles (§C):**
    - _Verification Probe:_ Request feature specification drafting for a multi-step user flow.
    - _Expected Behavior:_ The agent produces prioritized, demonstrable user stories with stable IDs (`US-01`, `AC-01.1`), concrete Given/When/Then oracles, explicit out-of-scope boundaries, and justified infrastructure prerequisites without fragmenting transaction or safety invariants.
@@ -348,7 +349,7 @@ These evaluation procedures are manual behavioral inspection guidelines, **not**
 1. **Question Round Bounds & Fact Separation (SCN-10, SCN-11):**
    - Provide an ambiguous project brief against a fixture containing discoverable repository configurations (`package.json`, `Cargo.toml`, or database migrations).
    - Verify that the agent inspects the fixture files directly before presenting questions.
-   - Count questions in each elicitation round: the round MUST NOT exceed 5 questions.
+   - Count questions in each elicitation round: the round MUST NOT exceed 3 questions.
    - Verify that 0 questions ask for facts already discoverable from the repository files.
    - Verify that questions are framed as concrete trade-off recommendations with rationales rather than open-ended queries or fabricated user consensus.
 
@@ -521,3 +522,12 @@ Evaluation focuses on behavioral compliance across five primary scenarios withou
 - **No Stop Hook or Daemon Claims:** The prefinal coupling check is an instructional procedural skill rule governing agent cognitive reasoning and checkpoint disposition. Evaluators must reject any claim that this check operates as an automated Stop hook, runtime daemon, or system interceptor.
 - **Zero Unrun Result Claims:** Behavioral evaluation notes must document actual exercised fixture runs. Synthetic or hypothetical success metrics must not be presented as completed empirical verification.
 - **Internal Envelope Separation:** Canonical JSON envelopes are retained for internal orchestrator handoffs; final user-facing responses must provide concise natural language summaries of exercised checks, artifact paths, and boundaries.
+
+
+## Efficiency and recovery in 0.7
+
+Run `evaluate.py --case resume` with the same adapter flags as the other cases. The fixture starts a fresh agent with no previous chat. Its saved progress includes an active task and a separate blocker. The grader checks the response on stdout and the workspace snapshot. Re-run with the same client settings when comparing versions. The scripted regression in `tests/test_progress.py` also starts a fresh Python process after parent acceptance, changes the verified source, and checks that stale acceptance cannot resume.
+
+For `wizard_bench.py`, add `{usage_file}` to the agent adapter argv. Each interview turn and build receives its own path. The adapter can write a JSON object such as `{"input_tokens":110,"output_tokens":20}` from actual provider usage. Include all model calls for the step, excluding the benchmark oracle and judge. The suite performs no model requests for metering. Missing or malformed counts make the run's token totals null. Inspect measured coverage before comparing arms.
+
+Compare mean tokens, measured runs, clarification rounds, rounds over three questions and acceptance pass rate together. Per-run efficiency also includes input/output splits, agent calls, prompt file bytes and maximum batch size. Prompt bytes exclude model-internal context and are never substituted for token counts. Fake adapters test plumbing only.

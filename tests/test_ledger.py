@@ -31,7 +31,7 @@ class LedgerTestBase(unittest.TestCase):
         ]
         self.source_content = "\n".join(self.source_lines) + "\n"
         (self.proj_root / "brief.txt").write_text(self.source_content, encoding="utf-8")
-        self.source_sha = _sha256(self.source_content.encode("utf-8"))
+        self.source_sha = _sha256((self.proj_root / "brief.txt").read_bytes())
 
         self.doc_rel = "docs/specs/frd.md"
         doc_path = self.proj_root / self.doc_rel

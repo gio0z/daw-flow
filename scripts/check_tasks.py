@@ -30,6 +30,7 @@ try:
         is_safe_relative_path,
         make_error,
         parse_strict_json,
+        resolve_bounded_path,
     )
 except ImportError:
     from daw_common import (  # type: ignore[import-not-found]
@@ -37,6 +38,7 @@ except ImportError:
         is_safe_relative_path,
         make_error,
         parse_strict_json,
+        resolve_bounded_path,
     )
 
 TASK_LIMITATIONS = [
@@ -164,6 +166,8 @@ def validate_task_fields(task: dict[str, Any], label: str) -> list[dict[str, str
     if not isinstance(task_id, str) or not task_id.strip():
         findings.append(make_error("task_id_invalid", f"{label}.task_id", "task_id must be a non-blank string."))
         return findings
+    if not is_safe_relative_path(task_id) or "/" in task_id or "\\" in task_id or task_id in (".", ".."):
+        findings.append(make_error("task_id_unsafe", label, "Task ID must be a single safe path component."))
     if task["autonomy"] not in ("afk", "hitl"):
         findings.append(make_error("task_autonomy_invalid", f"{label}.autonomy", "autonomy must be 'afk' or 'hitl'."))
     depends_on = task["depends_on"]
@@ -335,7 +339,7 @@ def validate_plan_manifest(
         text = plan_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         findings.append(
-            makemake_error("manifest_unreadable", str(plan_path), "Plan cannot be read as UTF-8 text.")
+            make_error("manifest_unreadable", str(plan_path), "Plan cannot be read as UTF-8 text.")
         )
     else:
         manifest, extract_findings = extract_manifest(text)
@@ -484,6 +488,9 @@ def load_task_files(
         return tasks, bodies, findings
     for path in sorted(directory.glob("*.md")):
         rel = path.name
+        if path.is_symlink() or not path.is_file():
+            findings.append(make_error("task_source_unsafe", rel, "Use a regular Markdown task file."))
+            continue
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
@@ -565,7 +572,9 @@ def check_source_drift(
 ) -> list[dict[str, str]]:
     """Compare the embedded manifest against the projection of the task files."""
     findings: list[dict[str, str]] = []
-    directory = project_root / sources
+    directory, error = resolve_bounded_path(project_root, sources)
+    if error or directory is None:
+        return [make_error("task_source_unsafe", sources, "Task sources must stay inside the project.")]
     tasks, _bodies, load_findings = load_task_files(directory)
     if load_findings:
         return load_findings

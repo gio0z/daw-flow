@@ -299,6 +299,21 @@ def _verify_aliases(skills_dir: Path, bundle: Path, aliases: list[str]) -> None:
             raise InstallError("A module alias resolves outside its owned target.")
 
 
+def _link_target_matches(actual: str, expected: str) -> bool:
+    """Allow only the Windows readlink prefix on an absolute receipt target."""
+    if actual == expected:
+        return True
+    if os.name != "nt":
+        return False
+    # Compare the exact substitute name. Resolving alone would also accept
+    # a replacement link that points through a different path to the checkout.
+    if re.match(r"^[A-Za-z]:\\", expected):
+        return actual == "\\\\?\\" + expected
+    if expected.startswith("\\\\") and not expected.startswith(("\\\\?\\", "\\\\.\\")):
+        return actual == "\\\\?\\UNC\\" + expected[2:]
+    return False
+
+
 def inspect_installation(skills_dir: Path) -> dict | None:
     skills_dir = Path(skills_dir).expanduser().resolve()
     bundle = skills_dir / SUITE
@@ -314,7 +329,7 @@ def inspect_installation(skills_dir: Path) -> dict | None:
         target = receipt.get("target")
         if receipt.get("mode") != "link" or not isinstance(target, str) or not Path(target).is_absolute() or "files" in receipt:
             raise InstallError("Invalid installer receipt; preserving the existing suite.")
-        if os.readlink(bundle) != target:
+        if not _link_target_matches(os.readlink(bundle), target):
             raise InstallError("The suite symlink target was changed; preserving local work.")
         if not bundle.is_dir() or bundle.resolve() != Path(target).resolve():
             raise InstallError("The linked suite target is missing or invalid; preserving local work.")

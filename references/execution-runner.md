@@ -126,7 +126,7 @@ Optional: `steps` (ordered `action`/`file`/`run`/`expected` entries), `interface
 1. A task is **ready** when every id in `depends_on` is in the accepted set, and the task itself is `autonomy: afk`.
 2. A `hitl` task is never ready. It is reported under `requires_human` with the pending dependencies, because a live decision is exactly what a script cannot supply.
 3. A task with unaccepted dependencies is **blocked**, naming the dependencies it waits on.
-4. Ready tasks are ordered by dependency depth, then by task id. The order is a pure function of the manifest and the accepted set, so two runs on the same inputs produce the same list.
+4. Ready tasks are ordered by dependency depth, recent failure streak descending, then task ID. The same manifest, accepted set and local observations yield the same list. See [decisions and parent recovery](progress.md) for `next --resume`.
 
 Acceptance is supplied by the caller (`--accepted` / `--accepted-file`) because parent acceptance is the parent's decision, not the runner's.
 
@@ -230,7 +230,7 @@ The runner never pushes, tags, publishes, or deploys, and never writes to a prot
 
 ### Selection & grouping
 
-1. **Ready order.** `compute_ready` computes the ready tasks (every id in `depends_on` is accepted and `autonomy == "afk"`), sorted deterministically by `(depth, task_id)`.
+1. **Ready order.** `compute_ready` computes the ready tasks (every id in `depends_on` is accepted and `autonomy == "afk"`), sorted deterministically by `(depth, -failure_streak, task_id)`.
 2. **Accepted-set consistency.** The accepted set is the union of `--accepted` / `--accepted-file` and tasks recorded as `merged` or `accepted` in the isolation state file (`docs/daw/evidence/runner/isolation.json` by default). Before any batch runs, every accepted task with a recorded `merge_commit` must have that commit as an ancestor of the base commit (`git merge-base --is-ancestor`); otherwise the runner refuses before work with `batch_accepted_not_integrated` (exit `2`). An accepted id with no entry in `isolation.json` emits a `batch_accepted_unverified` warning.
 3. **Write-set disjointness.** A plan's `parallel_safe: true` is necessary but not sufficient. The runner re-derives pairwise write-set disjointness directly from the manifest's declared `target_files`. Comparison is **prefix-aware** by path segment (after stripping leading `./` and trailing `/`): `src/auth` overlaps `src/auth/x.py` but not `src/authz/x.py`. A task with `parallel_safe: false` always runs alone in its own single-member batch.
 4. **Greedy first-fit & bounds.** Candidates are scanned in ready order (filtered to `--tasks` when pinned, preserving ready order; any pinned task that is not ready is refused before work with `batch_task_not_ready`, exit `2`). Each candidate joins the first existing group whose members are all `parallel_safe: true`, have fewer than `--max-concurrency` members (default: unlimited), and have write sets disjoint from its own; otherwise it opens a new group. When two candidates' declared `target_files` overlap, they are serialized into separate groups and reported as `batch_write_set_overlap` (warning), never refused. When `--max-tasks` bounds a run, the budget is spent *during* grouping so the selected members match what grouping chose.
@@ -276,9 +276,9 @@ When a composite fails verification or conflicts (`batch_merge_conflict`, `batch
 
 Every operation that can mutate `daw/integration` acquires the file lock at `docs/daw/evidence/runner/integration.lock` (under the project's evidence directory): `run.py isolate`, `run.py batch`, `worktree.py prepare`, and `worktree.py merge` (and `run.py run` once migrated); `worktree.py commit`, `list`, and `remove` do not touch `daw/integration` and do not acquire it.
 
-- Acquired atomically via `os.open(..., os.O_CREAT | os.O_EXCL)` recording `pid`, `start_time` (from `/proc/<pid>/stat`), and `acquired_at`.
-- If a live process holds the lock (`pid` alive and `start_time` matching), the second operation refuses immediately before doing work with `integration_locked` (exit `2`).
-- If the holder process is gone, the stale lock is taken over (`integration_lock_stale` warning in `worktree.py`).
+- Acquired atomically via `os.open(..., os.O_CREAT | os.O_EXCL)` recording `pid`, `start_time` (from `/proc/<pid>/stat` when available), and `acquired_at`.
+- If a live process holds the lock (live PID with matching or unavailable start time), the second operation refuses immediately before doing work with `integration_locked` (exit `2`).
+- Windows uses a non-signaling process wait. Access denied retains the lock. If the holder process is gone or two known start times show PID reuse, the stale lock is taken over (`integration_lock_stale` warning in `worktree.py`).
 - Re-entrant within a process via `_LOCK_DEPTH` keyed by lock path so `run.py` can hold the lock for the whole batch while calling `worktree.py` helpers; released in `finally` only when the outermost holder exits.
 
 ### Content-hash escape check & batch-level window
