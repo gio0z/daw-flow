@@ -740,13 +740,17 @@ def commit_task_work(
     code, out, err = run_git(["status", "--porcelain"], worktree_path)
     if code != 0:
         raise IsolationError(f"git status failed in {worktree_path}: {err.strip()}")
+    if out.strip():
+        code, _, err = run_git(["add", "-A"], worktree_path)
+        if code != 0:
+            raise IsolationError(f"git add failed in {worktree_path}: {err.strip()}")
+        # Git can normalize a line-ending-only edit away when staging. Treat
+        # only a confirmed clean worktree as a no-op, never a failed commit.
+        out = git_out(["status", "--porcelain"], worktree_path)
     if not out.strip():
         head = git_out(["rev-parse", "HEAD"], worktree_path)
         return {"committed": False, "commit": head, "reason": "no changes in the worktree"}
     message = f"task({task_id}): {title}"
-    code, _, err = run_git(["add", "-A"], worktree_path)
-    if code != 0:
-        raise IsolationError(f"git add failed in {worktree_path}: {err.strip()}")
     code, _, err = run_git(["commit", "-m", message], worktree_path)
     if code != 0:
         raise IsolationError(f"git commit failed in {worktree_path}: {err.strip()}")

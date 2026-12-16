@@ -498,6 +498,20 @@ class CommitTests(IsolationRepoBase):
         message = _git(task_worktree, "log", "-1", "--pretty=%s").strip()
         self.assertEqual(message, "task(TASK-01): Rotate token")
 
+    def test_line_endings_normalized_by_staging_are_a_noop(self) -> None:
+        _git(self.repo, "config", "core.autocrlf", "true")
+        worktree.prepare_isolation(self.repo, ".worktrees", None, "TASK-01", "Rotate token")
+        task = self.repo / ".worktrees" / "TASK-01"
+        before = _git(task, "rev-parse", "HEAD").strip()
+        (task / "app.py").write_bytes(b"VALUE = 1\n")
+        outcome = worktree.commit_task_work(task, "TASK-01", "Rotate token")
+        self.assertFalse(outcome["committed"])
+        self.assertEqual(outcome["commit"], before)
+        self.assertEqual(_git(task, "status", "--porcelain"), "")
+        (task / "app.py").write_bytes(b"VALUE = 2\n")
+        self.assertTrue(worktree.commit_task_work(task, "TASK-01", "Rotate token")["committed"])
+        self.assertEqual(_git(task, "show", "HEAD:app.py"), "VALUE = 2\n")
+
     def test_commit_is_a_noop_when_nothing_changed(self) -> None:
         worktree.prepare_isolation(self.repo, ".worktrees", None, "TASK-01", "Rotate token")
         outcome = worktree.commit_task_work(
