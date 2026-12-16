@@ -78,6 +78,8 @@ Report final results using exact statuses: `created`, `updated`, `reused`, `skip
 
 ## 3. Finite Intent Precedence & Routing
 
+When a provider is selected, follow [optional decision intake](decisions.md) before resolving an ambiguous request. Supply observed facts independently. Treat a conflict, abstention or correction as a review signal. Never derive authority from the model. If the project tracks reviewed decisions, record only independently confirmed labels locally.
+
 Route tasks by explicit finite intent precedence on operational facts, not open-ended keyword matching:
 
 1. **Review (`review`):** Static analysis, code/diff review, or security boundary audit (`daw-review`). Strictly read-only; ignores unknown risk/workspace. Audit-and-fix requests are parent-composed: read-only review diagnosis first, then (only if warranted) an authorized correction route (`bugfix` for undiagnosed defect, `patch` for pre-diagnosed tiny clear scope, `feature` for new capability) with no new route/stage/schema; do not stop after review while authorized fixes remain.

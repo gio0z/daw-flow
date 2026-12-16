@@ -23,6 +23,7 @@ OPERATIONAL_SCRIPTS = (
     "scripts/check_tasks.py",
     "scripts/batch.py",
     "scripts/daw.py",
+    "scripts/decide.py",
     "scripts/derive_ledger.py",
     "scripts/derive_tasks.py",
     "scripts/feedback.py",

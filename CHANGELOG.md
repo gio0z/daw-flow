@@ -6,6 +6,7 @@ Convention: every entry with breaking or newly-enforced rules MUST include a `##
 
 ### Added
 
+- [`daw decide`](references/decisions.md) offers optional routing advice from local Laya or hosted Jev. Reviewed corrections can flag future suggestions for review. Existing commands never invoke these providers.
 - `daw validate status` joins active plan manifests, reviewed progress and evidence. Report accepted tasks, remaining work, human decisions, missing coverage and the next action at task, feature and project scope. Use `--workflow ID` and `--require-complete` for explicit checks.
 - `daw run next --resume` restores a reviewed workflow. Parent acceptance keys bind plan and task sources, prerequisite acceptances, validated contract and matching attempt. A changed artifact requires renewed review.
 - Local decision rules rank eligible work and learn when to diagnose earlier from recent verification outcomes. Recommendations include their reason, observation count and recovery estimate. Existing approval and review boundaries remain in force.

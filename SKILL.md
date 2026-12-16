@@ -37,6 +37,8 @@ Run `python3 "$SUITE_ROOT/scripts/route.py" REQUEST.json --project-root "$PROJEC
 
 ### Decision and recovery
 
+When the operator has opted into [Laya or Jev](references/decisions.md), use `daw decide` for ambiguous intake before routing, with only approved text. Keep explicit instructions and status-only handling authoritative. Review uncertain results locally. If the provider fails, continue normal classification without switching providers. No prediction authorizes execution.
+
 - At each resume, recover the saved scope, compare revisions and read [progress and decisions](references/progress.md). For a named plan, use `run.py next --resume`. Act on the recommendation only within the user's authorized route. A status-only request stays read-only.
 - If a task is blocked, record owner and next check. Continue independent eligible work within scope. Ask only when a material decision or missing authority actually blocks it. Repeated failures require diagnosis before retry. Respect retry limits and all approval gates.
 - Use the [execution runner](references/execution-runner.md) for validated manifests and isolated execution. Worker success still needs review. Local learning never changes permissions or writes policy. [Usage feedback](references/dispatch.md#usage-feedback-daw-feedback) stays offline unless explicitly approved.
