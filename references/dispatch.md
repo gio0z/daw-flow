@@ -78,7 +78,7 @@ Report final results using exact statuses: `created`, `updated`, `reused`, `skip
 
 ## 3. Finite Intent Precedence & Routing
 
-When a provider is selected, follow [optional decision intake](decisions.md) before resolving an ambiguous request. Supply observed facts independently. Treat a conflict, abstention or correction as a review signal. Never derive authority from the model. If the project tracks reviewed decisions, record only independently confirmed labels locally.
+Follow [local discovery](decisions.md#interactive-discovery) once at interactive intake. If a model is approved, use it for ambiguous requests within that permission. Supply observed facts independently. Treat a conflict, abstention or correction as a review signal. Never derive authority from the model. If the project tracks reviewed decisions, record only independently confirmed labels locally.
 
 Route tasks by explicit finite intent precedence on operational facts, not open-ended keyword matching:
 

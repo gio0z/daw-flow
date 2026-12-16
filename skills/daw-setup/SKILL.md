@@ -68,6 +68,7 @@ Inspect observable repository facts without executing mutating commands:
   - Go: `go.mod`.
   - CI workflows: `.github/workflows/`, `.gitlab-ci.yml`.
 - Monorepo signals: Multi-package directories, workspaces configuration (`pnpm-workspace.yaml`, lerna).
+- At interactive setup, follow [local discovery](../../references/decisions.md#interactive-discovery) once if the parent has not checked or received a preference this session. Offer a detected local model separately from the configuration diff. Keep the choice in session only. Never save model preferences or credentials in the repository.
 
 ### Step 2: Formulate Findings & Batched Confirmation
 

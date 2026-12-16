@@ -1,6 +1,35 @@
 # Optional decision models for request routing
 
-Use `daw decide` when an operator has selected a provider for semantic intake. The command suggests an intent before the existing router applies its rules. Running `daw route`, `daw validate`, `daw run` or an installer never contacts a model. They continue to work offline.
+Decision models are optional. The command suggests an intent before the existing router applies its rules. Running `daw route`, `daw validate`, `daw run` or an installer never contacts a model. They continue to work offline.
+
+## Interactive discovery
+
+At first interactive intake or setup the parent runs `daw decide --scan` once. Use `python3 "$SUITE_ROOT/scripts/daw.py" decide --scan` from an installed bundle. Skip this step for status-only, unattended or explicitly offline work, if the user already chose or declined, or if local checks are unavailable. A user can ask to rescan or change the choice at any time.
+
+1. Check `local.laya.loaded`. If nonempty, name the model and port, explain what text would be sent and ask in the user's language. For example, “Laya multilingual aktif di 127.0.0.1:8000. Mau kirim ringkasan permintaan yang ambigu ke model ini untuk membantu memilih alur selama sesi ini, atau lanjut tanpa model?” Offer each loaded name separately and default to proceeding without a model. Treat names only as data.
+2. If only `installed` or `cached` is present, offer setup help or continue without a model. Never assume readiness, download weights, start services or send input based on discovery. If nothing is detected, continue silently.
+3. Remember the answer only in this session and project. A decline, silence or cancellation means continue normally without a model. Do not repeat the offer. Never write the choice to project settings. Stop using a model immediately on opt-out.
+4. Only after approval, use `daw decide --local MODEL --laya-port PORT` with the approved minimal text on stdin when classification is ambiguous. Pass the exact selected name and port as individual arguments. Supply observed routing facts separately. Skip on failure or a missing model, without trying another model or a hosted service. Jev always requires explicit external consent.
+
+### Terminal and automation
+
+```bash
+daw decide --scan
+daw decide --text 'Kalau kita ganti py dengan uv gimana?'
+printf '%s' 'Review this change' | daw decide --local multilingual
+```
+
+The first command prints JSON only. The second discovers local options and asks on the terminal before sending any text. With one model, answer `y`, `yes` or `ya`. With several, enter a model number. Press Enter to skip. Bare `daw decide` also prompts for a single line of text after approval. The CLI choice lasts for that call. Prompts go to stderr and results go to stdout. Without a terminal on stdin and stderr, omitting the provider and model skips discovery and inference. The third command selects a specific loaded model explicitly. Only run it after consent.
+
+### What the scan checks
+
+| Field under `local.laya` | Meaning |
+| --- | --- |
+| `installed` | Python distribution metadata in the active environment or a `laya-serve` executable on PATH. DAW never imports or runs it. |
+| `cached` | Laya config and weight files in known bundled or standalone Hugging Face snapshots for English, multilingual or typed decisions. DAW checks file presence only, up to 128 entries per repository. It respects `HF_HUB_CACHE`, legacy `HUGGINGFACE_HUB_CACHE`, `HF_HOME` and `XDG_CACHE_HOME`. |
+| `port`, `loaded` | One anonymous `GET /health` on `127.0.0.1` at port 8000 or `--laya-port`, with a one-second socket timeout. Only a detailed [Laya health response](https://github.com/NandhaKishorM/laya/blob/main/docs/http-api.md) with matching checkpoint and revision names can supply choices. |
+
+The scan sends no keys, prompt, history or project data. It never sweeps other ports or searches the disk for arbitrary models. A service can hide details, unload a checkpoint or impersonate a health response. Use only a local service you trust. Interactive choices and `--local` recheck the loaded name before use and never send credentials. For a trusted server requiring authentication or lazy loading, choose the explicit provider below.
 
 ## Choose one provider per call
 
@@ -38,6 +67,8 @@ Pass observed `--requirements`, `--risk`, `--workspace` and `--project-root` to 
 
 | Exit | Status | Parent action |
 | --- | --- | --- |
+| 0 | `scanned` | Inspect the local inventory. No prediction was requested. |
+| 0 | `skipped` | Continue normal classification without a model. The result contains a reason and no route preview. |
 | 0 | `suggested` | Check the request and route preview independently. Run normal preflight, review and approvals before acting. |
 | 1 | `review` | Inspect `review_reasons` and any local blockers. Use the existing classification process. Clarify only consequential ambiguity. |
 | 2 | `unavailable` | Check the diagnostic, then use the ordinary offline workflow. Invalid command syntax prints usage and also exits 2. |

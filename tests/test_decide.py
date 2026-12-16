@@ -230,3 +230,147 @@ class Decisions(unittest.TestCase):
                 self.invoke("--provider", "laya", "--text", text, code=2)
             self.invoke("--provider", "jev", "--text", "test", "--history", str(self.history), code=2)
             call.assert_not_called()
+
+    def terminal(self, reply, *args, loaded=("multilingual",), installed=True):
+        stream = io.StringIO(reply)
+        stream.isatty = lambda: True
+        err = io.StringIO()
+        err.isatty = lambda: True
+        inventory = dict(port=8100, installed=installed, cached=[], loaded=list(loaded))
+        with mock.patch.object(sys, "stdin", stream), contextlib.redirect_stderr(err), \
+             mock.patch.object(decide.local_models, "scan", return_value=inventory), \
+             mock.patch.object(decide.local_models, "loaded_models", return_value=list(loaded)), \
+             mock.patch.object(decide, "predict", return_value=result()) as call:
+            data = self.invoke("--laya-port", "8100", *args)
+        return data, err.getvalue(), call
+
+    def test_one_local_model_requires_affirmative_reply(self):
+        for reply in ("", "\n", "n\n", "tidak\n", "maybe\n", "yes please\n"):
+            data, prompt, call = self.terminal(reply, "--text", "private")
+            self.assertEqual(data["status"], "skipped")
+            self.assertIsNone(data["provider"])
+            self.assertIsNone(data["route_preview"])
+            self.assertIn("multilingual", prompt)
+            self.assertIn("127.0.0.1:8100", prompt)
+            self.assertNotIn("private", prompt + str(data))
+            call.assert_not_called()
+        for reply in ("y", "Yes", "ya"):
+            data, _, call = self.terminal(reply + "\n", "--text", "review")
+            self.assertEqual(data["status"], "suggested")
+            self.assertEqual(data["provider"], "laya")
+            self.assertEqual(call.call_args.args[:4], ("laya", "multilingual", "review", 8100))
+
+    def test_multiple_local_models_require_exact_selection_and_can_read_a_line(self):
+        options = ("english", "multilingual")
+        for reply in ("y\n", "0\n", "9\n", "-1\n", "\n"):
+            data, prompt, call = self.terminal(reply, "--text", "hi", loaded=options)
+            self.assertIn("english", prompt)
+            self.assertIn("multilingual", prompt)
+            self.assertEqual(data["status"], "skipped")
+            call.assert_not_called()
+        data, _, call = self.terminal("2\nA question\n", loaded=options)
+        self.assertEqual(data["status"], "suggested")
+        self.assertEqual(call.call_args.args[:3], ("laya", "multilingual", "A question"))
+
+    def test_no_runtime_no_prompt_and_inactive_only_offers_help(self):
+        data, prompt, call = self.terminal("y\n", loaded=(), installed=False)
+        self.assertEqual(prompt, "")
+        self.assertEqual(data["status"], "skipped")
+        call.assert_not_called()
+        data, prompt, call = self.terminal("ya\n", loaded=())
+        self.assertIn("laya-serve", prompt)
+        self.assertEqual(data["status"], "skipped")
+        call.assert_not_called()
+
+    def test_no_implicit_consent_or_scan_from_pipes(self):
+        stream = io.StringIO("yes\nprivate")
+        with mock.patch.object(sys, "stdin", stream), mock.patch.object(decide.local_models, "scan") as scan, \
+             mock.patch.object(decide, "predict") as call:
+            data = self.invoke("--text", "test")
+            self.assertEqual(data["status"], "skipped")
+            self.assertEqual(stream.tell(), 0)
+            scan.assert_not_called()
+            call.assert_not_called()
+
+    def test_cancelled_prompts_never_send_data(self):
+        with mock.patch.object(decide, "prompt", side_effect=KeyboardInterrupt):
+            data, _, call = self.terminal("", "--text", "private")
+            self.assertEqual(data["reason"], "cancelled")
+            call.assert_not_called()
+        data, _, call = self.terminal("ya\n\n")
+        self.assertEqual(data["reason"], "cancelled")
+        call.assert_not_called()
+
+    def test_conflicting_modes_rejected_before_any_io(self):
+        with mock.patch.object(decide.local_models, "scan") as scan, \
+             mock.patch.object(decide.local_models, "loaded_models") as probe, \
+             mock.patch.object(decide, "predict") as call:
+            for args in (["--scan", "--provider", "jev"], ["--scan", "--text", "text"],
+                         ["--scan", "--history", "history"], ["--local", "../name"],
+                         ["--local", "english", "--model", "multilingual"],
+                         ["--local", "english", "--provider", "jev"], ["--scan", "--laya-port", "0"]):
+                with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), \
+                     self.assertRaises(SystemExit) as raised:
+                    decide.main(args)
+                self.assertEqual(raised.exception.code, 2)
+            scan.assert_not_called()
+            probe.assert_not_called()
+            call.assert_not_called()
+
+    def test_local_opt_in_checks_current_inventory_before_sending(self):
+        with mock.patch.object(decide.local_models, "loaded_models", return_value=["english"]) as probe, \
+             mock.patch.object(decide, "predict") as call:
+            data = self.invoke("--local", "multilingual", "--text", "secret")
+            self.assertEqual(data["status"], "skipped")
+            probe.assert_called_once_with(8000)
+            call.assert_not_called()
+
+    def test_cli_scan_then_explicit_local_choice_with_real_http_and_no_keys(self):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def respond(self, payload):
+                body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                seen.append((self.path, self.headers.get("Authorization"), body))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode())
+
+            def do_GET(self):
+                self.respond(dict(status="ok", loaded=["english", "multilingual"],
+                                  revisions={"english": None, "multilingual": "private"}, device="cpu"))
+
+            def do_POST(self):
+                self.respond(result())
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                cmd = [sys.executable, str(CLI), "decide", "--laya-port", str(server.server_port)]
+                env = dict(os.environ, TYPESAFE_API_KEY="hosted", LAYA_API_KEY="local-only",
+                           HF_HUB_CACHE=str(self.root))
+                scan = subprocess.run([*cmd, "--scan"], input=b"private", capture_output=True,
+                                      env=env, cwd=self.root, timeout=20)
+                self.assertEqual(scan.returncode, 0, scan.stderr)
+                report = json.loads(scan.stdout)
+                self.assertEqual(report["status"], "scanned")
+                self.assertFalse(report["authorization_granted"])
+                self.assertEqual(report["local"]["laya"]["loaded"], ["english", "multilingual"])
+                self.assertNotIn(b"private", scan.stdout)
+                self.assertEqual(seen, [("/health", None, b"")])
+                answer = subprocess.run([*cmd, "--local", "english"], input=b"approved", capture_output=True,
+                                        env=env, cwd=self.root, timeout=20)
+                self.assertEqual(answer.returncode, 0, answer.stderr)
+                self.assertEqual(json.loads(answer.stdout)["status"], "suggested")
+            finally:
+                server.shutdown()
+                worker.join()
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(seen[1], ("/health", None, b""))
+        self.assertEqual(seen[2][:2], ("/v1/systemone", None))
+        self.assertEqual(json.loads(seen[2][2]), dict(model="english", state="approved", questions=decide.QUESTIONS))
+        self.assertEqual(list(self.root.iterdir()), [])

@@ -11,7 +11,7 @@ import sys
 sys.dont_write_bytecode = True
 
 SUBCOMMANDS: dict[str, tuple[str, str]] = {
-    "decide": ("decide", "Ask local Laya or hosted Jev for a non-executing route suggestion."),
+    "decide": ("decide", "Scan local Laya models or opt into routing advice from Laya or Jev."),
     "profile": ("product_profile", "Suggest a document set for declared product capabilities."),
     "route": ("route", "Resolve a routing request or verify suite integrity."),
     "validate": ("validate", "Run read-only structural and contract validators."),

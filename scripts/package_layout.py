@@ -24,6 +24,7 @@ OPERATIONAL_SCRIPTS = (
     "scripts/batch.py",
     "scripts/daw.py",
     "scripts/decide.py",
+    "scripts/local_models.py",
     "scripts/derive_ledger.py",
     "scripts/derive_tasks.py",
     "scripts/feedback.py",

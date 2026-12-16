@@ -13,9 +13,10 @@ from typing import Any
 
 sys.dont_write_bytecode = True
 try:
-    from scripts import route
+    from scripts import local_models, route
     from scripts.daw_common import parse_strict_json
 except ImportError:
+    import local_models
     import route
     from daw_common import parse_strict_json
 
@@ -63,7 +64,7 @@ class DecisionError(Exception):
     """A safe diagnostic code, without provider text, user input or credentials."""
 
 
-def predict(provider: str, model: str, state: str, port: int, timeout: int) -> dict:
+def predict(provider: str, model: str, state: str, port: int, timeout: int, *, use_laya_key: bool = True) -> dict:
     """One request to a fixed destination. No redirects, proxies or fallback provider."""
     if provider == "jev":
         key = os.environ.get("TYPESAFE_API_KEY", "")
@@ -71,7 +72,7 @@ def predict(provider: str, model: str, state: str, port: int, timeout: int) -> d
             raise DecisionError("jev_key_missing")
         conn = http.client.HTTPSConnection("api.typesafe.ai", timeout=timeout)
     elif provider == "laya":
-        key = os.environ.get("LAYA_API_KEY", "")
+        key = os.environ.get("LAYA_API_KEY", "") if use_laya_key else ""
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     else:
         raise DecisionError("invalid_provider")
@@ -188,7 +189,8 @@ def recommend(args: argparse.Namespace, state: str) -> dict:
     model = args.model or MODELS[args.provider]
     if not MODEL_NAME.fullmatch(model):
         raise DecisionError("invalid_model")
-    data = predict(args.provider, model, state, args.laya_port, args.timeout)
+    data = predict(args.provider, model, state, args.laya_port, args.timeout,
+                   use_laya_key=args.local is None)
     prediction, reasons = interpret(data)
     label = prediction["intent"]
     # Scope excludes the request. A provider, checkpoint or questionnaire
@@ -225,10 +227,79 @@ def recommend(args: argparse.Namespace, state: str) -> dict:
                 history={"scope": scope, "reviewed": len(recent), "corrections": corrections})
 
 
+def prompt(question: str) -> str:
+    print(question, end=" ", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip()
+
+
+def choose_local(inventory: dict) -> str | None:
+    """Ask on the terminal only. Nothing from the service is evaluated as code."""
+    names = inventory["loaded"]
+    address = f"127.0.0.1:{inventory['port']}"
+    yes = {"y", "yes", "ya"}
+    if not names:
+        if inventory["installed"] or inventory["cached"]:
+            question = f"Laya detected, no loaded model confirmed at {address}. Show setup help? [y/N]"
+            if prompt(question).lower() in yes:
+                print("Check the port with daw decide --scan --laya-port PORT. For a new local server, "
+                      "set LAYA_HOST=127.0.0.1 and LAYA_MODELS=multilingual before starting laya-serve. "
+                      "This may download weights. For a trusted server requiring a key, use --provider laya.",
+                      file=sys.stderr)
+        return None
+    if len(names) == 1:
+        question = f"Send this request to local Laya ({names[0]}) at {address} for routing advice? [y/N]"
+        return names[0] if prompt(question).lower() in yes else None
+    options = {str(i): name for i, name in enumerate(names, 1)}
+    print(f"Choose a local Laya model at {address} to receive this request for routing advice.", file=sys.stderr)
+    for index, name in options.items():
+        print(f"  {index}. {name}", file=sys.stderr)
+    return options.get(prompt("Model number or Enter to skip:"))
+
+
+def skipped(reason: str) -> tuple[dict, int]:
+    return dict(status="skipped", reason=reason, route_preview=None), 0
+
+
+def run(args: argparse.Namespace) -> tuple[dict, int]:
+    if args.scan:
+        return dict(status="scanned", local={"laya": local_models.scan(args.laya_port)}, route_preview=None), 0
+    state = args.text
+    if args.provider is None and args.local is None:
+        if not (sys.stdin and sys.stdin.isatty() and sys.stderr and sys.stderr.isatty()):
+            return skipped("non_interactive")
+        try:
+            inventory = local_models.scan(args.laya_port)
+            args.local = choose_local(inventory)
+            if not args.local:
+                return skipped("declined" if inventory["loaded"] else "no_loaded_model")
+            if state is None:
+                state = prompt("Request (one line, exclude secrets):")
+                if not state:
+                    return skipped("cancelled")
+        except (KeyboardInterrupt, EOFError):
+            return skipped("cancelled")
+    if args.local is not None:
+        # A user or agent might have waited since discovery. Never silently
+        # load a different model, send credentials or fall back to a provider.
+        if args.local not in local_models.loaded_models(args.laya_port):
+            return skipped("model_not_loaded")
+        args.provider, args.model = "laya", args.local
+    if state is None:
+        if not sys.stdin or sys.stdin.isatty():
+            raise DecisionError("invalid_input")
+        state = sys.stdin.buffer.read(MAX_TEXT + 1).decode("utf-8")
+    output = recommend(args, state)
+    return output, 0 if output["status"] == "suggested" else 1
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--provider", required=True, choices=MODELS,
-                        help="laya uses loopback. jev sends the supplied text to TypeSafe.")
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     epilog="With no provider, offer local models on a terminal or skip.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scan", action="store_true", help="List local Laya installations and models without inference.")
+    mode.add_argument("--local", metavar="MODEL", help="Use this approved, loaded Laya model without credentials.")
+    mode.add_argument("--provider", choices=MODELS,
+                      help="laya uses loopback. jev sends the supplied text to TypeSafe.")
     parser.add_argument("--text", help="Request and relevant context. Defaults to UTF-8 stdin.")
     parser.add_argument("--model", help="Override the provider's model identifier.")
     parser.add_argument("--laya-port", type=int, default=8000)
@@ -240,21 +311,21 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if not 1 <= args.laya_port <= 65535 or not 1 <= args.timeout <= 300:
         parser.error("Port must be 1-65535 and timeout 1-300 seconds.")
-    base = dict(schema_version=1, check="decide", provider=args.provider,
-                advisory=True, authorization_granted=False)
+    if args.model is not None and args.provider is None:
+        parser.error("--model requires --provider. Use --local MODEL for a discovered model.")
+    if args.local is not None and not local_models.LOCAL_NAME.fullmatch(args.local):
+        parser.error("--local requires a model name from --scan.")
+    if args.scan and (args.text is not None or args.history is not None):
+        parser.error("--scan does not accept --text or --history.")
     try:
-        state = args.text
-        if state is None:
-            if sys.stdin.isatty():
-                raise DecisionError("invalid_input")
-            state = sys.stdin.buffer.read(MAX_TEXT + 1).decode("utf-8")
-        output = recommend(args, state)
-        code = 0 if output["status"] == "suggested" else 1
+        output, code = run(args)
     except DecisionError as exc:
         output = dict(status="unavailable", route_preview=None, error=str(exc))
         code = 2
     except (OSError, UnicodeError):
         output = dict(status="unavailable", route_preview=None, error="invalid_input")
         code = 2
+    base = dict(schema_version=1, check="decide", provider=args.provider,
+                advisory=True, authorization_granted=False)
     print(json.dumps({**base, **output}, indent=2))
     return code
