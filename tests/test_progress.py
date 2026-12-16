@@ -72,6 +72,32 @@ class ProgressTests(StatusTestBase):
         self.assertEqual(stale["decision"]["action"], "verify")
         self.assertEqual(stale["progress"]["project"]["accepted"], 0)
 
+    def test_resume_keeps_all_twenty_tasks_visible_across_sessions(self):
+        tasks = []
+        for n in range(1, 21):
+            tid = f"T{n:02}"
+            task = _task(tid, target_files=[f"src/{tid}.py"],
+                         autonomy="hitl" if n == 20 else "afk",
+                         depends_on=["T15"] if n in (18, 19) else [],
+                         verification_command=f'"{sys.executable}" -c pass')
+            task["acceptance_criteria"] = ["AC-1"]
+            tasks.append(task)
+        self.plan.write_text(_manifest(tasks, "orders"), encoding="utf-8")
+        for task in tasks[:12]:
+            self.write_task(task["task_id"], complete=True)
+        rows = self.status()["progress"]["features"][0]["tasks"]
+        self.progress({t["task_id"]: t["acceptance_key"] for t in rows[:12]})
+        for task in tasks[12:14]:
+            subprocess.check_output([sys.executable, str(RUNNER), "verify", "--project-root", str(self.root),
+                                     "--plan", str(self.plan), "--task", task["task_id"], "--format", "json"])
+        data = self.status("--require-complete", code=1)
+        project = data["progress"]["project"]
+        self.assertEqual(project["counts"], {"accepted": 12, "unverified": 2, "ready": 3,
+                                             "blocked": 2, "requires_human": 1})
+        self.assertEqual((project["percent"], project["remaining"]), (60, 8))
+        self.assertFalse(data["completion"]["eligible"])
+        self.assertEqual((data["decision"]["action"], data["decision"]["task_id"]), ("verify", "T13"))
+
     def test_completed_feature_does_not_close_other_feature(self):
         self.new_plan("orders", ["T1"])
         self.new_plan("users", ["B"])
@@ -158,6 +184,14 @@ class ProgressTests(StatusTestBase):
         run("verify", "--task", "B")
         self.assertEqual(run("next")["next_task_id"], "A")
         self.assertEqual(self.status()["progress"]["project"]["accepted"], 0)
+        # A fresh session can now suggest diagnosis on a single failure.
+        for exit_code in (1, 1, 1, 0, 1):
+            script.write_text(f"raise SystemExit({exit_code})", encoding="utf-8")
+            run("verify", "--task", "B", code=exit_code)
+        learned = run("next", "--resume")["decision"]
+        self.assertEqual((learned["failure_streak"], learned["diagnose_after"]), (1, 1))
+        self.assertEqual(learned["action"], "debug")
+        self.assertFalse(learned["authorization_granted"])
         self.plan.write_text(_manifest([_task("A"), _task("B")], "orders"), encoding="utf-8")
         self.assertEqual(run("next")["next_task_id"], "A")
 

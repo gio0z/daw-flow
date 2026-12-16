@@ -250,7 +250,7 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("app.py", state)
         self.assertEqual(
             state["app.py"],
-            hashlib.sha256(b"VALUE = 2\n").hexdigest(),
+            hashlib.sha256((self.repo / "app.py").read_bytes()).hexdigest(),
         )
 
     def test_an_untracked_directory_is_expanded_into_its_files(self) -> None:
@@ -295,7 +295,7 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("renamed.py", state)
         self.assertEqual(
             state["renamed.py"],
-            hashlib.sha256(b"VALUE = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "renamed.py").read_bytes()).hexdigest(),
         )
 
     def test_a_path_with_a_space_is_recorded_verbatim(self) -> None:
@@ -304,16 +304,24 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("spaced name.py", state)
         self.assertEqual(
             state["spaced name.py"],
-            hashlib.sha256(b"x = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "spaced name.py").read_bytes()).hexdigest(),
         )
 
     def test_a_path_with_a_tab_is_recorded_verbatim(self) -> None:
+        if sys.platform == "win32":
+            # NTFS via Win32 disallows tab in a filename. Exercise the exact
+            # porcelain input and the literal hashing path without creating it.
+            with mock.patch.object(worktree, "run_git", return_value=(0, "?? tab\tname.py\0", "")), \
+                 mock.patch.object(worktree, "compute_sha256", return_value="digest") as digest:
+                self.assertEqual(worktree.snapshot_tree_state(self.repo), {"tab\tname.py": "digest"})
+                digest.assert_called_once_with(self.repo / "tab\tname.py")
+            return
         (self.repo / "tab\tname.py").write_text("x = 1\n", encoding="utf-8")
         state = worktree.snapshot_tree_state(self.repo)
         self.assertIn("tab\tname.py", state)
         self.assertEqual(
             state["tab\tname.py"],
-            hashlib.sha256(b"x = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "tab\tname.py").read_bytes()).hexdigest(),
         )
 
     def test_a_non_ascii_path_is_recorded_verbatim(self) -> None:
@@ -322,7 +330,7 @@ class TreeStateTests(IsolationRepoBase):
         self.assertIn("café.py", state)
         self.assertEqual(
             state["café.py"],
-            hashlib.sha256(b"x = 1\n").hexdigest(),
+            hashlib.sha256((self.repo / "café.py").read_bytes()).hexdigest(),
         )
 
     def test_a_path_that_disappears_from_the_after_map_is_an_escape(self) -> None:

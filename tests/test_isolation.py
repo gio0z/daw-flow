@@ -17,6 +17,11 @@ import sys
 import tempfile
 import unittest
 
+if __package__:
+    from ._agent_fixture import agent_command as shell_command, shell_path
+else:
+    from _agent_fixture import agent_command as shell_command, shell_path
+
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNNER = PROJECT_ROOT / "scripts" / "run.py"
 
@@ -83,10 +88,10 @@ class IsolatedRunBase(unittest.TestCase):
         self.escape_agent = self.root / "escape.sh"
         self.agent.write_text(
             "#!/bin/sh\ncat > app.py <<'INNER'\ndef ok():\n    return True\nINNER\nexit 0\n",
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
         self.escape_agent.write_text(
-            f"#!/bin/sh\necho escaped >> {self.repo / 'app.py'}\nexit 0\n", encoding="utf-8"
+            f"#!/bin/sh\necho escaped >> {shell_path(self.repo / 'app.py')}\nexit 0\n", encoding="utf-8", newline="\n"
         )
         self.agent.chmod(0o755)
         self.escape_agent.chmod(0o755)
@@ -105,7 +110,7 @@ class IsolatedRunBase(unittest.TestCase):
             "--task",
             "TASK-01",
             "--agent-command",
-            json.dumps([str(agent or self.agent), "{prompt_file}"]),
+            shell_command(agent or self.agent),
             "--format",
             "json",
             *(extra or []),
@@ -150,7 +155,7 @@ class IsolateTests(IsolatedRunBase):
 
     def test_a_failing_verification_is_never_merged(self) -> None:
         failing = self.root / "fail.sh"
-        failing.write_text("#!/bin/sh\necho 'def ok():\n    return False\n' > app.py\nexit 0\n", encoding="utf-8")
+        failing.write_text("#!/bin/sh\necho 'def ok():\n    return False\n' > app.py\nexit 0\n", encoding="utf-8", newline="\n")
         failing.chmod(0o755)
         code, payload = self.isolate(agent=failing)
         self.assertEqual(code, 1)
@@ -169,7 +174,7 @@ class IsolateTests(IsolatedRunBase):
         # caught, because that is what would corrupt their work.
         absolute_agent = self.root / "absolute.sh"
         absolute_agent.write_text(
-            f"#!/bin/sh\necho corrupted >> {self.repo / 'app.py'}\nexit 0\n", encoding="utf-8"
+            f"#!/bin/sh\necho corrupted >> {shell_path(self.repo / 'app.py')}\nexit 0\n", encoding="utf-8", newline="\n"
         )
         absolute_agent.chmod(0o755)
         code, payload = self.isolate(agent=absolute_agent)
@@ -194,7 +199,7 @@ class IsolateTests(IsolatedRunBase):
         (self.repo / "app.py").write_text("def ok():\n    return True\n# dirty\n", encoding="utf-8")
         revert_agent = self.root / "revert.sh"
         revert_agent.write_text(
-            f"#!/bin/sh\ngit -C {self.repo} checkout -- app.py\nexit 0\n", encoding="utf-8"
+            f"#!/bin/sh\ngit -C {shell_path(self.repo)} checkout -- app.py\nexit 0\n", encoding="utf-8", newline="\n"
         )
         revert_agent.chmod(0o755)
         code, payload = self.isolate(agent=revert_agent)
@@ -227,7 +232,7 @@ class IsolateTests(IsolatedRunBase):
             "sh -c 'echo written-by-subagent > swarm_output.txt'\n"
             "echo done\n"
             "exit 0\n",
-            encoding="utf-8",
+            encoding="utf-8", newline="\n",
         )
         swarm_agent.chmod(0o755)
         code, payload = self.isolate(agent=swarm_agent)

@@ -19,6 +19,11 @@ import sys
 import tempfile
 import unittest
 
+if __package__:
+    from ._agent_fixture import agent_command as shell_command, shell_path
+else:
+    from _agent_fixture import agent_command as shell_command, shell_path
+
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNNER = PROJECT_ROOT / "scripts" / "run.py"
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
@@ -1144,14 +1149,14 @@ class BatchRepoBase(unittest.TestCase):
 
     # -- agents -----------------------------------------------------------
 
-    def agent(self, name: str, body: str) -> pathlib.Path:
-        """Write an executable agent script and return its path."""
+    def agent(self, name: str, body: str) -> str:
+        """Write an executable agent script and return its shell-quoted path."""
         path = self.root / name
-        path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8", newline="\n")
         path.chmod(0o755)
-        return path
+        return shell_path(path)
 
-    def writing_agent(self, task_id: str, relative: str, content: str) -> pathlib.Path:
+    def writing_agent(self, task_id: str, relative: str, content: str) -> str:
         """An agent that writes ``content`` into ``relative`` in its own cwd."""
         return self.agent(
             f"agent-{task_id}.sh",
@@ -1166,15 +1171,13 @@ class BatchRepoBase(unittest.TestCase):
     ) -> tuple[int, dict]:
         """Drive ``run.py batch`` and return (exit code, envelope)."""
         if isinstance(agents, pathlib.Path):
-            agent_command = json.dumps([str(agents), "{prompt_file}"])
+            agent_command = shell_command(agents)
         elif agents is None:
             agent_command = json.dumps(["/nonexistent/agent", "{prompt_file}"])
         else:
             # One command per task, selected by the runner through the
             # {task_id} substitution.
-            agent_command = json.dumps(
-                [str(self.root / "agent.sh"), "{prompt_file}", "{task_id}"]
-            )
+            agent_command = shell_command(self.root / "agent.sh", "{task_id}")
         argv = [
             sys.executable,
             str(RUNNER),
@@ -1465,7 +1468,7 @@ class BatchExecutionTests(BatchRepoBase):
 
     def test_a_member_writing_into_the_main_tree_fails_the_batch(self) -> None:
         escaping = self.agent(
-            "agent-escape.sh", f"echo corrupted >> {self.repo / 'src' / 'alpha.py'}"
+            "agent-escape.sh", f"echo corrupted >> {shell_path(self.repo / 'src' / 'alpha.py')}"
         )
         beta = self.writing_agent("TASK-BETA", "src/beta.py", "VALUE = 2")
         self.agent(
@@ -1487,12 +1490,12 @@ class BatchExecutionTests(BatchRepoBase):
         signal = self.root / "alpha-wrote-sibling"
         sibling = self.agent(
             "agent-sibling.sh",
-            f"printf 'CORRUPTED = True\\n' > {self.repo / self.worktree_root / 'TASK-BETA' / 'src' / 'alpha.py'}\n"
-            f"printf '%s\\n' 'VALUE = 2' > src/alpha.py\ntouch {signal}",
+            f"printf 'CORRUPTED = True\\n' > {shell_path(self.repo / self.worktree_root / 'TASK-BETA' / 'src' / 'alpha.py')}\n"
+            f"printf '%s\\n' 'VALUE = 2' > src/alpha.py\ntouch {shell_path(signal)}",
         )
         beta = self.agent(
             "agent-TASK-BETA.sh",
-            f"while [ ! -f {signal} ]; do sleep 0.01; done\n"
+            f"while [ ! -f {shell_path(signal)} ]; do sleep 0.01; done\n"
             "printf '%s\\n' 'VALUE = 2' > src/beta.py\nexit 0",
         )
         self.agent(
@@ -1847,13 +1850,11 @@ class RunMigrationTests(BatchRepoBase):
         extra: list[str] | None = None,
     ) -> tuple[int, dict]:
         if isinstance(agents, pathlib.Path):
-            agent_command = json.dumps([str(agents), "{prompt_file}"])
+            agent_command = shell_command(agents)
         elif agents is None:
             agent_command = json.dumps(["/nonexistent/agent", "{prompt_file}"])
         else:
-            agent_command = json.dumps(
-                [str(self.root / "agent.sh"), "{prompt_file}", "{task_id}"]
-            )
+            agent_command = shell_command(self.root / "agent.sh", "{task_id}")
         argv = [
             sys.executable,
             str(RUNNER),
@@ -1943,7 +1944,7 @@ class RunMigrationTests(BatchRepoBase):
         counter = self.root / "alpha-attempts.txt"
         alpha_fail = self.agent(
             "agent-alpha-fail.sh",
-            f"echo attempt >> {counter}\nexit 1",
+            f"echo attempt >> {shell_path(counter)}\nexit 1",
         )
         beta = self.writing_agent("TASK-BETA", "src/beta.py", "VALUE = 2")
         self.agent(
@@ -2018,7 +2019,7 @@ class BatchOptimizationTests(BatchRepoBase):
                 "--project-root",
                 str(self.repo),
                 "--agent-command",
-                json.dumps([str(self.root / "agent.sh"), "{prompt_file}", "{task_id}"]),
+                shell_command(self.root / "agent.sh", "{task_id}"),
                 "--format",
                 "json",
             ]

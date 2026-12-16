@@ -388,7 +388,7 @@ class InstallTests(unittest.TestCase):
             f_path = bundle / f_name
             if not f_path.is_file():
                 continue
-            lines = f_path.read_text().splitlines(keepends=True)
+            lines = f_path.read_text(encoding="utf-8").splitlines(keepends=True)
             out = []
             fm_count = 0
             for l in lines:
@@ -402,7 +402,7 @@ class InstallTests(unittest.TestCase):
                 if "daw-setup" in l or "daw-wizard" in l or "daw-untangle" in l or "daw-ship" in l:
                     continue
                 out.append(l)
-            f_path.write_text("".join(out))
+            f_path.write_text("".join(out), encoding="utf-8")
 
         eight_modules = [m for m in MODULES if m not in ("daw-setup", "daw-wizard", "daw-untangle", "daw-ship")]
         for m in eight_modules:
@@ -589,7 +589,7 @@ class InstallTests(unittest.TestCase):
             f_path = bundle / f_name
             if not f_path.is_file():
                 continue
-            lines = f_path.read_text().splitlines(keepends=True)
+            lines = f_path.read_text(encoding="utf-8").splitlines(keepends=True)
             out = []
             fm_count = 0
             for l in lines:
@@ -603,7 +603,7 @@ class InstallTests(unittest.TestCase):
                 if "daw-untangle" in l or "daw-ship" in l:
                     continue
                 out.append(l)
-            f_path.write_text("".join(out))
+            f_path.write_text("".join(out), encoding="utf-8")
 
         ten_modules = [m for m in MODULES if m not in ("daw-untangle", "daw-ship")]
         self.assertEqual(len(ten_modules), 10)
@@ -732,7 +732,7 @@ class InstallTests(unittest.TestCase):
             f_path = bundle / f_name
             if not f_path.is_file():
                 continue
-            lines = f_path.read_text().splitlines(keepends=True)
+            lines = f_path.read_text(encoding="utf-8").splitlines(keepends=True)
             out = []
             fm_count = 0
             for l in lines:
@@ -746,7 +746,7 @@ class InstallTests(unittest.TestCase):
                 if "daw-ship" in l:
                     continue
                 out.append(l)
-            f_path.write_text("".join(out))
+            f_path.write_text("".join(out), encoding="utf-8")
         eleven_modules = [m for m in MODULES if m != "daw-ship"]
         self.assertEqual(len(eleven_modules), 11)
         for m in eleven_modules:
